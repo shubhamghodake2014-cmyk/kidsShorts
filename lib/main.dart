@@ -1284,6 +1284,11 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   int avatarIndex = 0;
   String? childPhotoPath;
 
+  // Multiple child profiles (maximum 2)
+  List<Map<String, dynamic>> children = [];
+  String? activeChildId;
+  String? expandedChildId;
+
   final pinController = TextEditingController();
   final confirmPinController = TextEditingController();
   final currentPinController = TextEditingController();
@@ -1370,13 +1375,47 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       avatarIndex = data['avatarIndex'] ?? 0;
       childPhotoPath = data['childPhotoPath'] as String?;
 
+      // Load saved child profiles or migrate the existing single profile.
+      final savedChildren = data['children'];
+      if (savedChildren is List) {
+        children = savedChildren
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      }
+
+      if (children.isEmpty &&
+          (childName.trim().isNotEmpty || birthDate != null)) {
+        children = [
+          {
+            'id': 'child_1',
+            'childName': childName,
+            'birthDate':
+                birthDate == null ? null : Timestamp.fromDate(birthDate!),
+            'avatarIndex': avatarIndex,
+            'childPhotoPath': childPhotoPath,
+          },
+        ];
+      }
+
+      final savedActiveChildId = data['activeChildId']?.toString();
+      final matchingActiveChild = children
+          .where((child) => child['id']?.toString() == savedActiveChildId)
+          .toList();
+
+      activeChildId = matchingActiveChild.isNotEmpty
+          ? matchingActiveChild.first['id']?.toString()
+          : (children.isNotEmpty ? children.first['id']?.toString() : null);
+
+      final savedCategories = List<String>.from(
+        data?['categories'] ?? ['Rhymes', 'Education'],
+      ).map((category) => category == 'Education' ? 'Learning' : category)
+       .where((category) => categories.contains(category))
+       .toSet();
+
       selectedCategories
         ..clear()
-        ..addAll(
-          List<String>.from(
-            data?['categories'] ?? ['Rhymes', 'Education'],
-          ),
-        );
+        ..addAll(savedCategories);
     }
 
     // First-time users render App Settings as the root dashboard content.
@@ -1522,12 +1561,39 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   Future<void> _saveChildProfileToCloud() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+
     try {
+      final profileId = activeChildId ??
+          (children.isNotEmpty ? children.first['id'].toString() : 'child_1');
+
+      final profileIndex = children.indexWhere(
+        (item) => item['id']?.toString() == profileId,
+      );
+
+      final profile = <String, dynamic>{
+        if (profileIndex >= 0) ...children[profileIndex],
+        'id': profileId,
+        'childName': childName.trim(),
+        'birthDate': birthDate == null ? null : Timestamp.fromDate(birthDate!),
+        'avatarIndex': avatarIndex,
+        'childPhotoPath': childPhotoPath,
+      };
+
+      if (profileIndex >= 0) {
+        children[profileIndex] = profile;
+      } else if (children.length < 2) {
+        children.add(profile);
+      }
+
+      activeChildId = profileId;
+
       await parentSettingsRef(user.uid).set({
         'childName': childName.trim(),
         'birthDate': birthDate == null ? null : Timestamp.fromDate(birthDate!),
         'avatarIndex': avatarIndex,
         'childPhotoPath': childPhotoPath,
+        'children': children,
+        'activeChildId': activeChildId,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } catch (e) {
@@ -1556,19 +1622,35 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           initialBirthDate: birthDate,
           initialAvatar: avatarIndex,
           initialPhotoPath: childPhotoPath,
+          initialChildren: children
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList(),
+          initialActiveChildId: activeChildId,
         ),
       ),
     );
 
     if (result != null && mounted) {
       _refreshSubPage(() {
-        childName = result['childName'];
-        birthDate = result['birthDate'];
-        avatarIndex = result['avatarIndex'];
+        final returnedChildren = result['children'];
+        if (returnedChildren is List) {
+          children = returnedChildren
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
+
+        activeChildId = result['activeChildId']?.toString();
+        childName = result['childName']?.toString() ?? '';
+        birthDate = result['birthDate'] as DateTime?;
+        avatarIndex = (result['avatarIndex'] as num?)?.toInt() ?? 0;
         childPhotoPath = result['childPhotoPath'] as String?;
       });
+
       await _saveChildProfileToCloud();
-      if (mounted) showAppMessage(context, 'Child Profile saved successfully.');
+      if (mounted) {
+        showAppMessage(context, 'Child Profile saved successfully.');
+      }
     }
   }
 
@@ -1693,6 +1775,38 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       final ref = parentSettingsRef(user.uid);
       final existing = await ref.get();
 
+      final updatedChildren = children
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      String? savedActiveChildId = activeChildId;
+
+      if (childName.trim().isNotEmpty && birthDate != null) {
+        final profileId = activeChildId ??
+            (updatedChildren.isNotEmpty
+                ? updatedChildren.first['id']?.toString() ?? 'child_1'
+                : 'child_1');
+
+        final profileIndex = updatedChildren.indexWhere(
+          (item) => item['id']?.toString() == profileId,
+        );
+
+        final profile = <String, dynamic>{
+          if (profileIndex >= 0) ...updatedChildren[profileIndex],
+          'id': profileId,
+          'childName': childName.trim(),
+          'birthDate': Timestamp.fromDate(birthDate!),
+          'avatarIndex': avatarIndex,
+          'childPhotoPath': childPhotoPath,
+        };
+
+        if (profileIndex >= 0) {
+          updatedChildren[profileIndex] = profile;
+        } else if (updatedChildren.length < 2) {
+          updatedChildren.add(profile);
+        }
+
+        savedActiveChildId = profileId;
+      }
       final Map<String, dynamic> settings = {
         'childName': childName.trim(),
         if (birthDate != null) 'birthDate': Timestamp.fromDate(birthDate!),
@@ -1713,6 +1827,8 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       }
 
       await ref.set(settings, SetOptions(merge: true));
+      children = updatedChildren;
+      activeChildId = savedActiveChildId;
 
       if (!mounted) return;
 
@@ -3339,6 +3455,8 @@ class ChildProfileScreen extends StatefulWidget {
   final DateTime? initialBirthDate;
   final int initialAvatar;
   final String? initialPhotoPath;
+  final List<Map<String, dynamic>> initialChildren;
+  final String? initialActiveChildId;
 
   const ChildProfileScreen({
     super.key,
@@ -3346,6 +3464,8 @@ class ChildProfileScreen extends StatefulWidget {
     this.initialBirthDate,
     this.initialAvatar = 0,
     this.initialPhotoPath,
+    this.initialChildren = const [],
+    this.initialActiveChildId,
   });
 
   @override
@@ -3359,14 +3479,56 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   DateTime? birthDate;
   int selectedAvatar = 5;
   String? photoPath;
+  List<Map<String, dynamic>> profileList = [];
+  String? selectedProfileId;
 
   @override
   void initState() {
     super.initState();
-    nameController.text = widget.initialName;
-    birthDate = widget.initialBirthDate;
-    selectedAvatar = widget.initialAvatar;
-    photoPath = widget.initialPhotoPath;
+
+    profileList = widget.initialChildren
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+
+    selectedProfileId = widget.initialActiveChildId;
+
+    if (profileList.isEmpty &&
+        (widget.initialName.trim().isNotEmpty ||
+            widget.initialBirthDate != null)) {
+      profileList.add({
+        'id': 'child_1',
+        'childName': widget.initialName,
+        'birthDate': widget.initialBirthDate,
+        'avatarIndex': widget.initialAvatar,
+        'childPhotoPath': widget.initialPhotoPath,
+      });
+      selectedProfileId = 'child_1';
+    }
+
+    final activeIndex = profileList.indexWhere(
+      (item) => item['id']?.toString() == selectedProfileId,
+    );
+
+    if (activeIndex >= 0) {
+      final activeProfile = profileList[activeIndex];
+      nameController.text = activeProfile['childName']?.toString() ?? '';
+
+      final rawBirthDate = activeProfile['birthDate'];
+      if (rawBirthDate is Timestamp) {
+        birthDate = rawBirthDate.toDate();
+      } else if (rawBirthDate is DateTime) {
+        birthDate = rawBirthDate;
+      }
+
+      selectedAvatar =
+          (activeProfile['avatarIndex'] as num?)?.toInt() ?? 0;
+      photoPath = activeProfile['childPhotoPath'] as String?;
+    } else {
+      nameController.text = widget.initialName;
+      birthDate = widget.initialBirthDate;
+      selectedAvatar = widget.initialAvatar;
+      photoPath = widget.initialPhotoPath;
+    }
   }
 
   @override
@@ -3385,6 +3547,83 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     return age;
   }
 
+  void _storeCurrentProfile() {
+    final profileId = selectedProfileId;
+    if (profileId == null) return;
+
+    final profile = <String, dynamic>{
+      'id': profileId,
+      'childName': nameController.text.trim(),
+      'birthDate': birthDate,
+      'avatarIndex': selectedAvatar,
+      'childPhotoPath': photoPath,
+    };
+
+    final index = profileList.indexWhere(
+      (item) => item['id']?.toString() == profileId,
+    );
+
+    if (index >= 0) {
+      profileList[index] = profile;
+    } else if (profileList.length < 2) {
+      profileList.add(profile);
+    }
+  }
+
+  void _switchChildProfile(String profileId) {
+    if (profileId == selectedProfileId) return;
+
+    _storeCurrentProfile();
+
+    final index = profileList.indexWhere(
+      (item) => item['id']?.toString() == profileId,
+    );
+    if (index < 0) return;
+
+    final profile = profileList[index];
+    setState(() {
+      selectedProfileId = profileId;
+      nameController.text = profile['childName']?.toString() ?? '';
+
+      final rawDate = profile['birthDate'];
+      if (rawDate is Timestamp) {
+        birthDate = rawDate.toDate();
+      } else if (rawDate is DateTime) {
+        birthDate = rawDate;
+      } else {
+        birthDate = null;
+      }
+
+      selectedAvatar = (profile['avatarIndex'] as num?)?.toInt() ?? 0;
+      photoPath = profile['childPhotoPath'] as String?;
+    });
+  }
+
+  void _addChildProfile() {
+    if (profileList.length >= 2) {
+      showAppMessage(context, 'Maximum 2 child profiles are allowed.');
+      return;
+    }
+
+    _storeCurrentProfile();
+
+    final newId = 'child_${DateTime.now().microsecondsSinceEpoch}';
+    setState(() {
+      profileList.add({
+        'id': newId,
+        'childName': '',
+        'birthDate': null,
+        'avatarIndex': 5,
+        'childPhotoPath': null,
+      });
+
+      selectedProfileId = newId;
+      nameController.clear();
+      birthDate = null;
+      selectedAvatar = 5;
+      photoPath = null;
+    });
+  }
   Future<void> selectBirthDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -3496,17 +3735,39 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       showAppMessage(context, 'Please select date of birth.');
       return;
     }
+
     final age = calculateAge(birthDate!);
     if (age < 0 || age > 12) {
       showAppMessage(context, 'Please select a valid age (0-12).');
       return;
     }
 
-    Navigator.pop(context, {
+    final profileId = selectedProfileId ?? 'child_1';
+    final profile = <String, dynamic>{
+      'id': profileId,
       'childName': nameController.text.trim(),
       'birthDate': birthDate,
       'avatarIndex': selectedAvatar,
       'childPhotoPath': photoPath,
+    };
+
+    final index = profileList.indexWhere(
+      (item) => item['id']?.toString() == profileId,
+    );
+
+    if (index >= 0) {
+      profileList[index] = profile;
+    } else if (profileList.length < 2) {
+      profileList.add(profile);
+    }
+
+    Navigator.pop(context, {
+      'childName': profile['childName'],
+      'birthDate': birthDate,
+      'avatarIndex': selectedAvatar,
+      'childPhotoPath': photoPath,
+      'children': profileList,
+      'activeChildId': profileId,
     });
   }
 
@@ -3631,553 +3892,575 @@ letterSpacing: -0.2,
   @override
   Widget build(BuildContext context) {
     final hasPhoto = photoPath != null && File(photoPath!).existsSync();
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-
-    final uiScale = (screenWidth / 400)
-    .clamp(0.86, 1.08)
-    .toDouble();
-
-final isShortScreen = screenHeight < 760;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7E8FF),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF7130F4),
-              Color(0xFF9D55F5),
-              Color(0xFFF9DDFB),
-              Color(0xFFFFF4FF),
-            ],
-            stops: [0.0, 0.34, 0.73, 1.0],
+      backgroundColor: const Color(0xFFF4EEFF),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFDCC8FF),
+                  Color(0xFFF5ECFF),
+                  Color(0xFFE1F5FF),
+                  Color(0xFFFFE8F3),
+                ],
+              ),
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Positioned(
-                top: 185,
-                left: -38,
-                child: _decorativeCloud(110, const Color(0xFFCE9BFF)),
+          Positioned(top: -65, left: -55, width: 420, height: 310, child: CustomPaint(painter: _ProfileRainbowPainter())),
+          Positioned(top: 28, right: 22, child: Icon(Icons.wb_sunny_rounded, size: 66, color: Color(0xFFFFD45C))),
+          Positioned(top: 92, right: 25, child: _decorativeCloud(92, Colors.white)),
+          Positioned(top: 145, left: 12, child: _decorativeCloud(82, Colors.white)),
+          Positioned(bottom: 100, right: -12, child: _decorativeCloud(110, Color(0xFFD9F4FF))),
+          Positioned(top: 125, left: 105, child: Icon(Icons.star_rounded, size: 25, color: Color(0xFFFFC857))),
+          Positioned(top: 210, right: 65, child: Icon(Icons.auto_awesome_rounded, size: 23, color: Color(0xFFB68AFF))),
+          Positioned(bottom: 220, left: 25, child: Icon(Icons.star_rounded, size: 22, color: Color(0xFFFF91B9))),
+          Positioned(top: 270, right: 18, child: Icon(Icons.favorite_rounded, size: 17, color: Color(0xFFFFA8D0))),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Image.asset(
+                'assets/images/footer_grass.png',
+                width: MediaQuery.of(context).size.width,
+                fit: BoxFit.fitWidth,
               ),
-              Positioned(
-                top: 235,
-                right: -48,
-                child: _decorativeCloud(145, const Color(0xFFFFC6F0)),
-              ),
-              Positioned(
-                top: 150,
-                right: -34,
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    size: const Size(205, 170),
-                    painter: _ProfileRainbowPainter(),
+            ),
+          ),
+          SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final compact = width < 360;
+            final wide = width >= 600;
+            final scale = (width / 400).clamp(0.88, 1.12).toDouble();
+
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 700),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 12 : (wide ? 28 : 18),
+                      vertical: wide ? 22 : 12,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Material(
+                              color: Colors.white,
+                              elevation: 2,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => Navigator.pop(context),
+                                child: const SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Icon(
+                                    Icons.arrow_back_rounded,
+                                    color: Color(0xFF6828C8),
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                          ],
+                        ),
+                        SizedBox(height: wide ? 8 : 2),
+
+                        // Decorative child illustrations
+                        SizedBox(
+                          height: wide ? 145 : (compact ? 92 : 112),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: Image.asset(
+                                  'assets/images/profile_boy.png',
+                                  fit: BoxFit.contain,
+                                  alignment: Alignment.bottomLeft,
+                                ),
+                              ),
+                              Expanded(
+                                flex: 4,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Child Profile',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: const Color(0xFF37117B),
+                                        fontSize: compact ? 15 : (wide ? 22 : 19),
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    const Text(
+                                      "Manage your child's profile",
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Color(0xFF8975A8),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Image.asset(
+                                  'assets/images/profile_girl.png',
+                                  fit: BoxFit.contain,
+                                  alignment: Alignment.bottomRight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        if (profileList.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'CHOOSE CHILD PROFILE',
+                                  style: TextStyle(
+                                    color: Color(0xFF8975A8),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                                const SizedBox(height: 9),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: profileList.asMap().entries.map((entry) {
+                                    final profile = entry.value;
+                                    final profileId = profile['id']?.toString() ?? '';
+                                    final isSelected = profileId == selectedProfileId;
+                                    final profileName = profile['childName']?.toString().trim() ?? '';
+                                    return ChoiceChip(
+                                      label: Text(profileName.isEmpty ? 'Child ' : profileName),
+                                      selected: isSelected,
+                                      onSelected: (_) => _switchChildProfile(profileId),
+                                      selectedColor: const Color(0xFFE5D5FF),
+                                      backgroundColor: Colors.white,
+                                      labelStyle: TextStyle(
+                                        color: const Color(0xFF37117B),
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      shape: StadiumBorder(
+                                        side: BorderSide(color: Color(0xFFD8C4F5)),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        // Main profile card
+                        Container(
+                          padding: EdgeInsets.all(wide ? 24 : (compact ? 15 : 19)),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(
+                              color: const Color(0xFFE8D9FC),
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF7442B5).withValues(alpha: 0.10),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: wide
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 190,
+                                      child: _profileAvatarSection(
+                                        hasPhoto: hasPhoto,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 24),
+                                    Expanded(
+                                      child: _profileFormSection(
+                                        scale: scale,
+                                        compact: false,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _profileAvatarSection(hasPhoto: hasPhoto),
+                                    const SizedBox(height: 12),
+                                    _profileFormSection(
+                                      scale: scale,
+                                      compact: compact,
+                                    ),
+                                  ],
+                                ),
+                        ),
+
+                        const SizedBox(height: 20),
+
+                        if (profileList.length < 2) ...[
+                          InkWell(
+                            onTap: _addChildProfile,
+                            borderRadius: BorderRadius.circular(23),
+                            child: CustomPaint(
+                          painter: _ProfileDashedBorderPainter(),
+                          child: Container(
+                            padding: EdgeInsets.all(compact ? 12 : 16),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              borderRadius: BorderRadius.circular(23),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: compact ? 44 : 52,
+                                  height: compact ? 44 : 52,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0E5FF),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.add_rounded,
+                                    color: Color(0xFF762DE0),
+                                    size: 31,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Add Another Child Profile',
+                                        style: TextStyle(
+                                          color: const Color(0xFF54209D),
+                                          fontSize: compact ? 13 : 15,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      const Text(
+                                        'Create a profile for another little one',
+                                        style: TextStyle(
+                                          color: Color(0xFF8C7AA5),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: compact ? 65 : 82,
+                                  height: compact ? 72 : 88,
+                                  child: Image.asset(
+                                    'assets/images/profile_girl.png',
+                                    fit: BoxFit.contain,
+                                    alignment: Alignment.bottomCenter,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        ),
+                        ],
+                        const SizedBox(height: 16),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              Positioned(
-                bottom: -38,
-                left: -42,
-                child: _decorativeCloud(130, const Color(0xFFD7B5FF)),
-              ),
-              Positioned(
-                bottom: -35,
-                right: -48,
-                child: _decorativeCloud(150, const Color(0xFFE2C0FF)),
-              ),
-              Column(
-                children: [
-                  // Brand header recreated with Flutter widgets (not the reference screenshot).
-                  SizedBox(
-                    width: double.infinity,
-                    height: screenWidth < 390 ? 104 : 116,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned(
-                          left: 9,
-                          top: 8,
-                          child: Material(
-                            color: Colors.white.withValues(alpha: 0.94),
-                            shape: const CircleBorder(),
-                            elevation: 3,
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              onTap: () => Navigator.pop(context),
-                              child: const SizedBox(
-                                width: 42,
-                                height: 42,
-                                child: Icon(
-                                  Icons.arrow_back_rounded,
-                                  color: Color(0xFF5D12D8),
-                                  size: 25,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.only(
-                            left: screenWidth < 390 ? 43 : 48,
-                            right: 8,
-                            top: 5,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: screenWidth < 390 ? 35 : 40,
-                                      height: screenWidth < 390 ? 35 : 40,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFF3F8E),
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x553C087D),
-                                            blurRadius: 7,
-                                            offset: Offset(0, 3),
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Icon(
-                                        Icons.play_arrow_rounded,
-                                        color: Colors.white,
-                                        size: 31,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: 'Kidz',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: screenWidth < 390 ? 30 : 35,
-                                              fontWeight: FontWeight.w900,
-                                              letterSpacing: -1.1,
-                                              shadows: const [
-                                                Shadow(color: Color(0x66300075), blurRadius: 5, offset: Offset(0, 2)),
-                                              ],
-                                            ),
-                                          ),
-                                          TextSpan(
-                                            text: 'Shorts',
-                                            style: TextStyle(
-                                              color: const Color(0xFFFFD52E),
-                                              fontSize: screenWidth < 390 ? 30 : 35,
-                                              fontWeight: FontWeight.w900,
-                                              letterSpacing: -1.1,
-                                              shadows: const [
-                                                Shadow(color: Color(0x66300075), blurRadius: 5, offset: Offset(0, 2)),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Little Smiles, Safe Entertainment!',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: screenWidth < 390 ? 13 : 15,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.05,
-                                    shadows: const [
-                                      Shadow(color: Color(0x55300075), blurRadius: 4, offset: Offset(0, 1)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(
-                    height: screenWidth < 390 ? 174 : 190,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Image.asset(
-                              'assets/images/child_girl.png',
-                              fit: BoxFit.contain,
-                              height: screenWidth < 390 ? 166 : 188,
-                              alignment: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 5,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 7, 13, 10),
-                            child: Center(
-                              child: _cloudBubble(
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final compact = constraints.maxWidth < 175;
-                                    final titleSize = (constraints.maxWidth * 0.125)
-                                        .clamp(16.0, 21.0)
-                                        .toDouble();
-                                    final subtitleSize = (constraints.maxWidth * 0.067)
-                                        .clamp(9.5, 11.5)
-                                        .toDouble();
-                                    return Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            'Create Your\nChild Profile',
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              color: const Color(0xFF4D10C7),
-                                              fontSize: titleSize,
-                                              height: 1.02,
-                                              fontWeight: FontWeight.w900,
-                                              letterSpacing: -0.45,
-                                            ),
-                                          ),
-                                        ),
-                                        SizedBox(height: compact ? 4 : 6),
-                                        Text(
-                                          "Let's personalize your child's experience!",
-                                          textAlign: TextAlign.center,
-                                          softWrap: true,
-                                          style: TextStyle(
-                                            color: const Color(0xFF5C3A9D),
-                                            fontSize: subtitleSize,
-                                            height: 1.15,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(14, 0, 14, 0),
-                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 15),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFCFF).withValues(alpha: 0.97),
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(48),
-                        ),
-                        border: Border.all(
-                            color: const Color(0xFFE6BFFF), width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF5B19B2)
-                                .withValues(alpha: 0.12),
-                            blurRadius: 18,
-                            offset: const Offset(0, -5),
-                          ),
-                        ],
-                      ),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 2),
-                            hasPhoto
-                                ? Stack(
-                                    clipBehavior: Clip.none,
-                                    alignment: Alignment.center,
-                                    children: [
-                                      Container(
-                                        width: 154,
-                                        height: 154,
-                                        padding: const EdgeInsets.all(7),
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: const Color(0xFFB56AFF),
-                                            width: 2,
-                                          ),
-                                          color: const Color(0xFFF0DFFF),
-                                        ),
-                                        child: ClipOval(
-                                          child: Image.file(
-                                            File(photoPath!),
-                                            fit: BoxFit.cover,
-                                          ),
-                                        ),
-                                      ),
-                                      Positioned(
-                                        right: -10,
-                                        bottom: 3,
-                                        child: Material(
-                                          color: const Color(0xFF7615E8),
-                                          shape: const CircleBorder(),
-                                          elevation: 5,
-                                          child: InkWell(
-                                            customBorder: const CircleBorder(),
-                                            onTap: showPhotoOptions,
-                                            child: const Padding(
-                                              padding: EdgeInsets.all(13),
-                                              child: Icon(
-                                                Icons.camera_alt_rounded,
-                                                color: Colors.white,
-                                                size: 27,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                 : InkWell(
-    onTap: showPhotoOptions,
-    child: Container(
-      width: 154,
-      height: 154,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFFFFD7EE),
-            Color(0xFFE5D8FF),
-            Color(0xFFD7F2FF),
-          ],
+            );
+          },
         ),
-        border: Border.all(
-          color: Colors.white,
-          width: 5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0xFF8B5CF6).withOpacity(0.18),
-            blurRadius: 18,
-            offset: Offset(0, 8),
-          ),
-        ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            top: 19,
-            right: 25,
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              color: Color(0xFFFFB43B),
-              size: 21,
-            ),
-          ),
-          Positioned(
-            bottom: 23,
-            left: 22,
-            child: Icon(
-              Icons.favorite_rounded,
-              color: Color(0xFFFF8FC4),
-              size: 17,
-            ),
-          ),
-          Icon(
-            Icons.face_3_rounded,
-            color: Color(0xFF8554C7),
-            size: 91,
-          ),
         ],
-      ),
-    ),
-  ),
-                            const SizedBox(height: 15),
-                            TextButton(
-                              onPressed: showPhotoOptions,
-                              child: Text(
-                                'Add Profile Photo',
-                                style: TextStyle(
-                                  color: const Color(0xFF4B0DB5),
-                                  fontSize: 15 * uiScale,
-fontWeight: FontWeight.w800,
-letterSpacing: 0.05,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 13),
-                            _fieldLabel(
-  Icons.child_care_rounded,
-  'Child Name',
-  uiScale,
-),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: nameController,
-                              textCapitalization: TextCapitalization.words,
-                              style: TextStyle(
-                                color: const Color(0xFF321078),
-                                fontSize: 15.5 * uiScale,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: 'Enter child name',
-                                hintStyle: TextStyle(
-                                  color: const Color(0xFF9182B4),
-                                  fontSize: 15.5 * uiScale,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 22, vertical: 19),
-                                filled: true,
-                                fillColor: const Color(0xFFFFFCFF),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(40),
-                                  borderSide: const BorderSide(
-                                      color: Color(0xFFDCC2FF), width: 2),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(40),
-                                  borderSide: const BorderSide(
-                                      color: Color(0xFF9A43F4), width: 2),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 21),
-                            _fieldLabel(
-  Icons.calendar_month_rounded,
-  'Date of Birth',
-  uiScale,
-),
-                            const SizedBox(height: 8),
-                            InkWell(
-                              onTap: selectBirthDate,
-                              borderRadius: BorderRadius.circular(40),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 22, vertical: 19),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFFCFF),
-                                  borderRadius: BorderRadius.circular(40),
-                                  border: Border.all(
-                                      color: const Color(0xFFDCC2FF),
-                                      width: 2),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        birthDate == null
-                                            ? 'Select Date of Birth'
-                                            : '${birthDate!.day.toString().padLeft(2, '0')}/${birthDate!.month.toString().padLeft(2, '0')}/${birthDate!.year}',
-                                        style: TextStyle(
-                                          color: birthDate == null
-                                              ? const Color(0xFF9182B4)
-                                              : const Color(0xFF321078),
-                                          fontSize: 15 * uiScale,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    const Icon(Icons.keyboard_arrow_down_rounded,
-                                        color: Color(0xFF4B0DB5), size: 30),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            if (birthDate != null) ...[
-                              const SizedBox(height: 9),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Age: ${calculateAge(birthDate!)} years',
-                                  style: const TextStyle(
-                                    color: Color(0xFF7040B4),
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 20),
-                            SizedBox(
-                              width: double.infinity,
-                              height: isShortScreen ? 52 : 56,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFD526E8),
-                                      Color(0xFF6E12E9),
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(40),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF6E12E9)
-                                          .withValues(alpha: 0.27),
-                                      blurRadius: 13,
-                                      offset: const Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                                child: ElevatedButton.icon(
-                                  onPressed: saveProfile,
-                                  icon: Icon(
-                                    Icons.check_rounded,
-                                    size: 23 * uiScale,
-                                  ),
-                                  label: Text(
-                                    'Save Profile',
-                                    style: TextStyle(
-                                      fontSize: 17.5 * uiScale,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.15,
-                                    ),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    backgroundColor: Colors.transparent,
-                                    shadowColor: Colors.transparent,
-                                    shape: const StadiumBorder(),
-                                  ),
-                                )
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
 
-  Widget _decorativeCloud(double size, Color color) {
+  Widget _profileAvatarSection({required bool hasPhoto}) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Center(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 126,
+                height: 126,
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFF0E5FF),
+                  border: Border.all(
+                    color: const Color(0xFFB98AF5),
+                    width: 2.5,
+                  ),
+                ),
+                child: ClipOval(
+                  child: hasPhoto
+                      ? Image.file(
+                          File(photoPath!),
+                          fit: BoxFit.cover,
+                        )
+                      : Image.asset(
+                          'assets/images/default_child_avatar.png',
+                          fit: BoxFit.cover,
+                        ),
+                ),
+              ),
+              Positioned(
+                right: -2,
+                bottom: 1,
+                child: Material(
+                  color: const Color(0xFF762DE0),
+                  shape: const CircleBorder(),
+                  elevation: 3,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: showPhotoOptions,
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.camera_alt_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 7),
+        TextButton(
+          onPressed: showPhotoOptions,
+          child: const Text(
+            'Change Profile Photo',
+            style: TextStyle(
+              color: Color(0xFF702BCB),
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: nameController,
+          builder: (context, value, _) {
+            final displayName = value.text.trim();
+            return Column(
+              children: [
+                Text(
+                  displayName.isEmpty ? 'Little Explorer' : displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFF54209D), fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+                if (birthDate != null) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                    decoration: BoxDecoration(color: Color(0xFFEDE2FF), borderRadius: BorderRadius.circular(20)),
+                    child: Text(' years old', style: const TextStyle(color: Color(0xFF702BCB), fontSize: 12, fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _profileFormSection({
+    required double scale,
+    required bool compact,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _fieldLabel(
+          Icons.child_care_rounded,
+          'Child Name',
+          scale,
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: nameController,
+          textCapitalization: TextCapitalization.words,
+          style: TextStyle(
+            color: const Color(0xFF321078),
+            fontSize: 15 * scale,
+            fontWeight: FontWeight.w700,
+          ),
+          decoration: InputDecoration(
+            hintText: 'Enter child name',
+            hintStyle: const TextStyle(
+              color: Color(0xFFAA9ABF),
+              fontWeight: FontWeight.w500,
+            ),
+            filled: true,
+            fillColor: const Color(0xFFFCFAFF),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(
+                color: Color(0xFFE2D3F7),
+                width: 1.4,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(
+                color: Color(0xFF8A42E8),
+                width: 1.8,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 17),
+        _fieldLabel(
+          Icons.calendar_month_rounded,
+          'Date of Birth',
+          scale,
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          onTap: selectBirthDate,
+          borderRadius: BorderRadius.circular(15),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFCFAFF),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: const Color(0xFFE2D3F7),
+                width: 1.4,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    birthDate == null
+                        ? 'Select Date of Birth'
+                        : '${birthDate!.day.toString().padLeft(2, '0')}/${birthDate!.month.toString().padLeft(2, '0')}/${birthDate!.year}',
+                    style: TextStyle(
+                      color: birthDate == null
+                          ? const Color(0xFFAA9ABF)
+                          : const Color(0xFF321078),
+                      fontSize: 15 * scale,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.calendar_month_rounded,
+                  color: Color(0xFF762DE0),
+                  size: 23,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (birthDate != null) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Age: ${calculateAge(birthDate!)} years',
+              style: const TextStyle(
+                color: Color(0xFF7040B4),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [
+                  Color(0xFF9A42E9),
+                  Color(0xFF6724CF),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(15),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF762DE0).withValues(alpha: 0.24),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: ElevatedButton.icon(
+              onPressed: saveProfile,
+              icon: const Icon(Icons.check_circle_rounded),
+              label: const Text(
+                'Save Profile',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                foregroundColor: Colors.white,
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }  Widget _decorativeCloud(double size, Color color) {
     return Container(
       width: size,
       height: size * 0.62,
@@ -4190,6 +4473,34 @@ letterSpacing: 0.05,
 }
 
 
+
+class _ProfileDashedBorderPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFB78AE8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7;
+
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(1, 1, size.width - 2, size.height - 2),
+      const Radius.circular(22),
+    );
+    final path = Path()..addRRect(rect);
+
+    for (final metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final end = (distance + 7).clamp(0.0, metric.length).toDouble();
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance += 12;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
 class _ProfileRainbowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
@@ -4246,7 +4557,18 @@ class KidsHomeScreen extends StatefulWidget {
 }
 
 class _KidsHomeScreenState extends State<KidsHomeScreen> {
-  List<String> get homeCategories => ['All', ...widget.categories];
+  List<String> get homeCategories {
+    const validCategories = [
+      'Stories', 'Learning', 'Rhymes', 'Dance',
+      'Animals', 'Drawing', 'Science', 'Good Habits',
+    ];
+    final normalized = widget.categories
+        .map((category) => category == 'Education' ? 'Learning' : category)
+        .where((category) => validCategories.contains(category))
+        .toSet()
+        .toList();
+    return ['All', ...normalized];
+  }
   String selected = 'All';
   List<Map<String, dynamic>> videos = [];
   bool loading = true;
