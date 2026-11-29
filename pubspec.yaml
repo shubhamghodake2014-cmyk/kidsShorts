@@ -31,3 +31,16 @@ flutter:
   assets:
     - assets/images/kidz_mascot.png
     - assets/images/child_girl.png
+    - assets/images/header_boy.png
+    - assets/images/header_girl.png
+    - assets/images/screen_time_hourglass.png
+    - assets/images/age_group_child.png
+    - assets/images/language_globe.png
+    - assets/images/content_books.png
+    - assets/images/kids_protection_shield.png
+    - assets/images/footer_grass.png
+    - assets/images/child_boy.png
+    - assets/images/profile_boy.png
+    - assets/images/profile_girl.png
+    - assets/images/add_child_girl.png
+    - assets/images/default_child_avatar.png

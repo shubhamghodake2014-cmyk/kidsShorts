@@ -498,7 +498,7 @@ class UserSettingsGate extends StatelessWidget {
                     color: primaryColor,
                   ),
                   const SizedBox(height: 12),
-                  const Text('Settings load झाले नाहीत.'),
+                  Text('Settings could not be loaded. Please try again.', maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () {
@@ -768,7 +768,7 @@ class LoginScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 25),
                 const Text(
-                  'MADE FOR LITTLE EXPLORERS ✨',
+                  'MADE FOR LITTLE EXPLORERS',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 11,
@@ -1187,7 +1187,7 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
                       ),
                       decoration: InputDecoration(
                         counterText: '',
-                        hintText: '••••',
+                        hintText: 'Enter PIN',
                         hintStyle: const TextStyle(
                           letterSpacing: 12,
                           color: Colors.black26,
@@ -1269,8 +1269,10 @@ class ParentDashboard extends StatefulWidget {
 }
 
 class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingObserver {
-  String ageGroup = '2–4 Years';
+  String ageGroup = '2 - 4 Years';
   String language = 'Marathi';
+  String languageSearchQuery = '';
+  bool showAllLanguages = false;
   double screenTime = 30;
   bool noScreenTimeLimit = false;
   bool _accessibilityEnabled = false;
@@ -1305,35 +1307,43 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   final GlobalKey _appSettingsSectionKey = GlobalKey();
 
   final List<String> categories = [
-    'Rhymes',
-    'Education',
     'Stories',
-    'Cartoons',
+    'Learning',
+    'Rhymes',
+    'Dance',
     'Animals',
     'Drawing',
+    'Science',
+    'Good Habits',
   ];
 
   final Set<String> selectedCategories = {
+    'Stories',
+    'Learning',
     'Rhymes',
-    'Education',
+    'Animals',
   };
 
   final Map<String, IconData> categoryIcons = {
-    'Rhymes': Icons.music_note_rounded,
-    'Education': Icons.school_rounded,
     'Stories': Icons.auto_stories_rounded,
-    'Cartoons': Icons.smart_toy_rounded,
+    'Learning': Icons.lightbulb_rounded,
+    'Rhymes': Icons.music_note_rounded,
+    'Dance': Icons.face_rounded,
     'Animals': Icons.pets_rounded,
     'Drawing': Icons.palette_rounded,
+    'Science': Icons.science_rounded,
+    'Good Habits': Icons.star_rounded,
   };
 
   final Map<String, Color> categoryColors = {
-    'Rhymes': const Color(0xFFFFE8F1),
-    'Education': const Color(0xFFE5EFFF),
     'Stories': const Color(0xFFFFF0D9),
-    'Cartoons': const Color(0xFFEAE4FF),
+    'Learning': const Color(0xFFE5EFFF),
+    'Rhymes': const Color(0xFFFFE8F1),
+    'Dance': const Color(0xFFFFE4F2),
     'Animals': const Color(0xFFE1F5E9),
     'Drawing': const Color(0xFFFFE9DF),
+    'Science': const Color(0xFFE4F5FF),
+    'Good Habits': const Color(0xFFFFF5CC),
   };
 
   @override
@@ -1457,7 +1467,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
             _activeSubPageSetState = setPageState;
             return _ParentSubPage(
               title: 'App Settings',
-              subtitle: 'Personalize your child’s experience',
+              subtitle: 'Personalize your child experience',
               icon: Icons.settings_rounded,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1501,7 +1511,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       MaterialPageRoute(
         builder: (_) => const _ParentSubPage(
           title: 'Usage Report',
-          subtitle: 'Your child’s screen-time overview',
+          subtitle: 'Your child screen-time overview',
           icon: Icons.bar_chart_rounded,
           child: _UsageReportContent(),
         ),
@@ -1843,7 +1853,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
                 const SizedBox(width: 10),
                 const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('KidzShorts', style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: -.7)),
-                  Text('Happy Kids • Safe Content', style: TextStyle(color: Color(0xEFFFFFFF), fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('Happy Kids - Safe Content', style: TextStyle(color: Color(0xEFFFFFFF), fontSize: 11, fontWeight: FontWeight.w600)),
                 ])),
                 IconButton(onPressed: _logout, icon: const Icon(Icons.logout_rounded, color: Colors.white), tooltip: 'Logout'),
               ]),
@@ -1857,7 +1867,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
                   const SizedBox(height: 5),
                   const Row(children: [Text('Parent', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)), SizedBox(width: 7), Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD34F), size: 23)]),
                   const SizedBox(height: 7),
-                  Text("Your child's safe entertainment is our priority ❤️", maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
+                  Text("Your child's safe entertainment is our priority", maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
                 ]),
               ),
             ],
@@ -2017,301 +2027,639 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     );
   }
 
-  Widget buildScreenTime() {
-    final presets = [15, 30, 45, 60, 90, 120];
 
-    return premiumCard(
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                height: 48,
-                width: 48,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE9E5FF),
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: const Icon(
-                  Icons.timer_rounded,
-                  color: primaryColor,
-                  size: 27,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Daily Screen Time',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: darkColor,
-                        fontSize: 16,
-                      ),
-                    ),
-                    Text(
-                      'Choose a daily viewing target',
-                      style: TextStyle(
-                        color: Colors.black54,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          if (!noScreenTimeLimit) Container(
-            height: 125,
-            width: 125,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFFF2EEFF),
-              border: Border.all(
-                color: const Color(0xFFE2D9FF),
-                width: 9,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  screenTime.toInt().toString(),
-                  style: const TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w900,
-                    color: primaryColor,
-                  ),
-                ),
-                const Text(
-                  'MINUTES',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: darkColor,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!noScreenTimeLimit) const SizedBox(height: 18),
-          Wrap(
-            spacing: 8,
-            runSpacing: 9,
-            alignment: WrapAlignment.center,
-            children: presets.map((minutes) {
-              final selected = screenTime.toInt() == minutes;
+Widget buildScreenTime() {
+  final presets = [15, 30, 45, 60, 90, 120];
 
-              return ChoiceChip(
-                label: Text('$minutes min'),
-                selected: selected,
-                onSelected: (_) {
-                  _refreshSubPage(() { screenTime = minutes.toDouble(); noScreenTimeLimit = false; });
-                },
-                selectedColor: primaryColor,
-                backgroundColor: const Color(0xFFF5F2FC),
-                labelStyle: TextStyle(
-                  color: selected ? Colors.white : darkColor,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                ),
-                side: BorderSide(
-                  color: selected ? primaryColor : const Color(0xFFECE6F6),
-                ),
-              );
-            }).toList(),
-          ),
-          ChoiceChip(
-            label: const Text('No limit'),
-            selected: noScreenTimeLimit,
-            onSelected: (_) => _refreshSubPage(() => noScreenTimeLimit = true),
-            selectedColor: primaryColor,
-            backgroundColor: const Color(0xFFF5F2FC),
-            labelStyle: TextStyle(color: noScreenTimeLimit ? Colors.white : darkColor, fontWeight: FontWeight.w800, fontSize: 12),
-          ),
-          if (!noScreenTimeLimit) const SizedBox(height: 14),
-          if (!noScreenTimeLimit) Slider(
-            value: screenTime,
-            min: 15,
-            max: 120,
-            divisions: 21,
-            activeColor: primaryColor,
-            inactiveColor: const Color(0xFFEAE4F8),
-            onChanged: (value) {
-              _refreshSubPage(() { screenTime = value; noScreenTimeLimit = false; });
-            },
-          ),
-          if (!noScreenTimeLimit) const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '15 minutes',
-                style: TextStyle(color: Colors.black45, fontSize: 11),
-              ),
-              Text(
-                '120 minutes',
-                style: TextStyle(color: Colors.black45, fontSize: 11),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+  String timeLabel(int minutes) {
+    if (minutes < 60) return '$minutes min';
+    if (minutes == 60) return '1 hr';
+    if (minutes == 90) return '1.5 hr';
+    if (minutes == 120) return '2 hr';
+    return '$minutes min';
   }
 
-  Widget buildAgeGroup() {
-    final options = ['2–4 Years', '5–7 Years', '8–12 Years'];
+  return premiumCard(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 380;
+        final imageSize = compact ? 78.0 : 100.0;
 
-    return premiumCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          sectionHeading(
-            'Age Group',
-            'Choose content suitable for your child',
-            Icons.child_friendly_rounded,
-          ),
-          ...options.map((age) {
-            final selected = ageGroup == age;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Title and description at the top
+            const Text(
+              'Daily Screen Time',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF351477),
+              ),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Set how much time your child can use the app each day.',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.3,
+                color: Color(0xFF351477),
+              ),
+            ),
 
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(15),
-                onTap: () => _refreshSubPage(() => ageGroup = age),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 13,
-                  ),
+            const SizedBox(height: 12),
+
+            // Hourglass and time dropdown below
+            Row(
+              children: [
+                Container(
+                  width: imageSize,
+                  height: imageSize,
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: selected ? purpleLight : const Color(0xFFFAF9FD),
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(
-                      color: selected
-                          ? primaryColor
-                          : const Color(0xFFEFEAF6),
-                      width: selected ? 1.5 : 1,
-                    ),
+                    color: const Color(0xFFEAF4FF),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  child: Row(
+                  child: Image.asset(
+                    'assets/images/screen_time_hourglass.png',
+                    fit: BoxFit.contain,
+                  ),
+                ),
+
+                const SizedBox(width: 12),
+
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.face_rounded,
-                        color: selected ? primaryColor : Colors.black38,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          age,
-                          style: TextStyle(
-                            color: selected ? darkColor : Colors.black87,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      const Text(
+                        'SELECT TIME LIMIT',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF7652A5),
                         ),
                       ),
-                      Icon(
-                        selected
-                            ? Icons.check_circle_rounded
-                            : Icons.circle_outlined,
-                        color: selected ? primaryColor : Colors.black26,
+                      const SizedBox(height: 6),
+
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFFE9C9FF),
+                              Color(0xFFD7A6FF),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(
+                            color: const Color(0xFFC58AFF),
+                            width: 2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x337C35E8),
+                              blurRadius: 5,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int?>(
+                            value: noScreenTimeLimit
+                                ? null
+                                : screenTime.toInt(),
+                            isExpanded: true,
+                            borderRadius: BorderRadius.circular(18),
+                            icon: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: Color(0xFF40118E),
+                              size: 24,
+                            ),
+                            style: TextStyle(
+                              color: const Color(0xFF351477),
+                              fontSize: compact ? 13 : 16,
+                              fontWeight: FontWeight.w900,
+                            ),
+                            hint: const Text(
+                              'No limit',
+                              style: TextStyle(
+                                color: Color(0xFF351477),
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            items: [
+                              ...presets.map(
+                                (minutes) => DropdownMenuItem<int?>(
+                                  value: minutes,
+                                  child: Text(timeLabel(minutes)),
+                                ),
+                              ),
+                              const DropdownMenuItem<int?>(
+                                value: null,
+                                child: Text('No limit'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              _refreshSubPage(() {
+                                if (value == null) {
+                                  noScreenTimeLimit = true;
+                                } else {
+                                  screenTime = value.toDouble();
+                                  noScreenTimeLimit = false;
+                                }
+                              });
+                            },
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
+              ],
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+
+
+
+
+Widget buildAgeGroup() {
+  final options = ['2-4 Years', '5-7 Years', '8-12 Years'];
+
+  return premiumCard(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 380;
+        final imageSize = compact ? 78.0 : 100.0;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Age Group',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF351477),
               ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Choose content suitable for your child',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.3,
+                color: Color(0xFF351477),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: imageSize,
+                  height: imageSize,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF4FF),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Image.asset(
+                    'assets/images/age_group_child.png',
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'SELECT AGE GROUP',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF7652A5),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFFE9C9FF),
+                              Color(0xFFD7A6FF),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(
+                            color: const Color(0xFFC58AFF),
+                            width: 2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x337C35E8),
+                              blurRadius: 5,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: options.contains(ageGroup)
+                                ? ageGroup
+                                : options.first,
+                            isExpanded: true,
+                            borderRadius: BorderRadius.circular(18),
+                            icon: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: Color(0xFF40118E),
+                              size: 24,
+                            ),
+                            style: TextStyle(
+                              color: const Color(0xFF351477),
+                              fontSize: compact ? 13 : 16,
+                              fontWeight: FontWeight.w900,
+                            ),
+                            items: options.map((age) {
+                              return DropdownMenuItem<String>(
+                                value: age,
+                                child: Text(age),
+                              );
+                            }).toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                _refreshSubPage(() => ageGroup = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+
 
   Widget buildLanguage() {
-    final languages = [
-      {'name': 'Marathi', 'symbol': 'अ', 'subtitle': 'मराठी'},
-      {'name': 'Hindi', 'symbol': 'अ', 'subtitle': 'हिन्दी'},
-      {'name': 'English', 'symbol': 'A', 'subtitle': 'English'},
+    final primaryLanguages = [
+      {'name': 'English', 'flag': '🇺🇸'},
+      {'name': 'Marathi', 'flag': '🇮🇳'},
+      {'name': 'Hindi', 'flag': '🇮🇳'},
+      {'name': 'Gujarati', 'flag': '🇮🇳'},
+      {'name': 'Tamil', 'flag': '🇮🇳'},
+      {'name': 'Telugu', 'flag': '🇮🇳'},
+      {'name': 'Kannada', 'flag': '🇮🇳'},
+      {'name': 'Bangla', 'flag': '🇧🇩'},
+      {'name': 'Malayalam', 'flag': '🇮🇳'},
+      {'name': 'Punjabi', 'flag': '🇮🇳'},
     ];
+
+    final moreLanguages = [
+      {'name': 'Urdu', 'flag': '🇵🇰'},
+      {'name': 'Nepali', 'flag': '🇳🇵'},
+      {'name': 'Odia', 'flag': '🇮🇳'},
+      {'name': 'Assamese', 'flag': '🇮🇳'},
+      {'name': 'Sanskrit', 'flag': '🇮🇳'},
+      {'name': 'Kashmiri', 'flag': '🇮🇳'},
+      {'name': 'Sindhi', 'flag': '🇮🇳'},
+      {'name': 'Konkani', 'flag': '🇮🇳'},
+      {'name': 'Manipuri', 'flag': '🇮🇳'},
+      {'name': 'Bodo', 'flag': '🇮🇳'},
+      {'name': 'Dogri', 'flag': '🇮🇳'},
+      {'name': 'Maithili', 'flag': '🇮🇳'},
+      {'name': 'Santali', 'flag': '🇮🇳'},
+      {'name': 'French', 'flag': '🇫🇷'},
+      {'name': 'Spanish', 'flag': '🇪🇸'},
+    ];
+
+    final allLanguages = [...primaryLanguages, ...moreLanguages];
+    final query = languageSearchQuery.trim().toLowerCase();
+
+    final filteredLanguages = allLanguages
+        .where((item) => item['name']!.toLowerCase().contains(query))
+        .toList();
+
+    final visibleLanguages = query.isNotEmpty || showAllLanguages
+        ? filteredLanguages
+        : primaryLanguages;
 
     return premiumCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          sectionHeading(
-            'Preferred Language',
-            'Pick your child’s favourite language',
-            Icons.translate_rounded,
-          ),
-          Row(
-            children: languages.map((item) {
-              final name = item['name']!;
-              final selected = language == name;
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 380;
+              final imageSize = compact ? 78.0 : 100.0;
 
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => _refreshSubPage(() => language = name),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    decoration: BoxDecoration(
-                      color: selected ? purpleLight : const Color(0xFFFAF9FD),
-                      borderRadius: BorderRadius.circular(17),
-                      border: Border.all(
-                        color: selected
-                            ? primaryColor
-                            : const Color(0xFFEFEAF6),
-                        width: selected ? 1.6 : 1,
+              Widget languageTitle() {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Preferred Language',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF351477),
                       ),
                     ),
-                    child: Column(
-                      children: [
-                        Text(
-                          item['symbol']!,
-                          style: TextStyle(
-                            fontSize: 25,
-                            fontWeight: FontWeight.w900,
-                            color: selected ? primaryColor : darkColor,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: selected ? primaryColor : darkColor,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item['subtitle']!,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: Colors.black45,
-                          ),
-                        ),
-                        if (selected)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6),
-                            child: Icon(
-                              Icons.check_circle,
-                              color: primaryColor,
-                              size: 17,
-                            ),
-                          ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Choose your preferred language.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        color: Color(0xFF351477),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              Widget languageDropdown() {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [
+                        Color(0xFFE9C9FF),
+                        Color(0xFFD7A6FF),
                       ],
                     ),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(
+                      color: const Color(0xFFC58AFF),
+                      width: 2,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x337C35E8),
+                        blurRadius: 5,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: allLanguages.any(
+                        (item) => item['name'] == language,
+                      )
+                          ? language
+                          : 'English',
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: Color(0xFF40118E),
+                      ),
+                      dropdownColor: const Color(0xFFF5E9FF),
+                      borderRadius: BorderRadius.circular(16),
+                      items: allLanguages.map((item) {
+                        return DropdownMenuItem<String>(
+                          value: item['name'],
+                          child: Text(
+                            '${item['flag']}  ${item['name']}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF351477),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          _refreshSubPage(() => language = value);
+                        }
+                      },
+                    ),
+                  ),
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  languageTitle(),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Container(
+                        width: imageSize,
+                        height: imageSize,
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF4FF),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Image.asset(
+                          'assets/images/language_globe.png',
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'SELECT LANGUAGE',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF7652A5),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            languageDropdown(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            onChanged: (value) {
+              _refreshSubPage(() => languageSearchQuery = value);
+            },
+            decoration: InputDecoration(
+              hintText: 'Search Language...',
+              hintStyle: const TextStyle(
+                color: Color(0xFF8966B8),
+                fontSize: 14,
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: Color(0xFF8966B8),
+              ),
+              filled: true,
+              fillColor: const Color(0xFFFFF9FF),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(28),
+                borderSide: const BorderSide(color: Color(0xFFE2C8FF)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(28),
+                borderSide: const BorderSide(
+                  color: Color(0xFFE2C8FF),
+                  width: 1.5,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(28),
+                borderSide: const BorderSide(
+                  color: Color(0xFFAC72F2),
+                  width: 1.8,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 650
+                  ? 5
+                  : constraints.maxWidth >= 400
+                      ? 3
+                      : 2;
+
+              const spacing = 8.0;
+              final tileWidth = (constraints.maxWidth -
+                      (spacing * (columns - 1))) /
+                  columns;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: visibleLanguages.map((item) {
+                  final name = item['name']!;
+                  final selected = language == name;
+
+                  return SizedBox(
+                    width: tileWidth,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () {
+                        _refreshSubPage(() => language = name);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: selected
+                              ? const LinearGradient(
+                                  colors: [
+                                    Color(0xFFDCEAFF),
+                                    Color(0xFFC8DEFF),
+                                  ],
+                                )
+                              : const LinearGradient(
+                                  colors: [
+                                    Color(0xFFFFF8FF),
+                                    Color(0xFFF0DFFF),
+                                  ],
+                                ),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: selected
+                                ? const Color(0xFF83B5FF)
+                                : const Color(0xFFE0C4FF),
+                            width: selected ? 1.8 : 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              item['flag']!,
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF351477)),
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: const Color(0xFF351477),
+                                ),
+                              ),
+                            ),
+                            if (selected) ...[
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.check_circle,
+                                size: 17,
+                                color: Color(0xFF1685F8),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+          if (query.isEmpty)
+            Center(
+              child: TextButton.icon(
+                onPressed: () {
+                  _refreshSubPage(() {
+                    showAllLanguages = !showAllLanguages;
+                  });
+                },
+                icon: Icon(
+                  showAllLanguages
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  color: const Color(0xFF6515C9),
+                ),
+                label: Text(
+                  showAllLanguages
+                      ? 'Show fewer languages'
+                      : '+ 15 more languages...',
+                  style: const TextStyle(
+                    color: Color(0xFF6515C9),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-              );
-            }).toList(),
-          ),
+              ),
+            ),
         ],
       ),
     );
@@ -2322,90 +2670,187 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          sectionHeading(
-            'Content Preferences',
-            'Choose what your child can watch',
-            Icons.grid_view_rounded,
-          ),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: categories.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 2.2,
+          const Text(
+            'Content Preference',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF351477),
             ),
-            itemBuilder: (context, index) {
-              final category = categories[index];
-              final selected = selectedCategories.contains(category);
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'Choose what your child loves to watch.',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.3,
+              color: Color(0xFF351477),
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 380;
+              final imageSize = compact ? 78.0 : 100.0;
 
-              return InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () {
-                  _refreshSubPage(() {
-                    if (selected) {
-                      selectedCategories.remove(category);
-                    } else {
-                      selectedCategories.add(category);
-                    }
-                  });
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? categoryColors[category]
-                        : const Color(0xFFFAF9FD),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: selected
-                          ? primaryColor.withValues(alpha: 0.5)
-                          : const Color(0xFFEFEAF6),
-                      width: selected ? 1.5 : 1,
+              return Row(
+                children: [
+                  Container(
+                    width: imageSize,
+                    height: imageSize,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF4FF),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Image.asset(
+                      'assets/images/content_books.png',
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        categoryIcons[category],
-                        color: selected ? primaryColor : Colors.black45,
-                        size: 23,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          category,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'SELECT CATEGORIES',
                           style: TextStyle(
-                            color: darkColor,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF7652A5),
                           ),
                         ),
-                      ),
-                      Icon(
-                        selected
-                            ? Icons.check_circle_rounded
-                            : Icons.add_circle_outline_rounded,
-                        color: selected ? primaryColor : Colors.black26,
-                        size: 18,
-                      ),
-                    ],
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [
+                                Color(0xFFE9C9FF),
+                                Color(0xFFD7A6FF),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(30),
+                            border: Border.all(
+                              color: const Color(0xFFC58AFF),
+                              width: 2,
+                            ),
+                          ),
+                          child: Text(
+                            '${selectedCategories.length} selected',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF40118E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ],
               );
             },
           ),
-          const SizedBox(height: 12),
-          Text(
-            '${selectedCategories.length} categories selected',
-            style: const TextStyle(
-              color: primaryColor,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-            ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 650
+                  ? 5
+                  : constraints.maxWidth >= 400 ? 3 : 2;
+              const spacing = 9.0;
+              final tileWidth = (constraints.maxWidth - spacing * (columns - 1)) / columns;
+              final categoryIcons = <String, IconData>{
+                'Stories': Icons.menu_book_rounded,
+                'Learning': Icons.psychology_rounded,
+                'Rhymes': Icons.music_note_rounded,
+                'Dance': Icons.directions_run_rounded,
+                'Animals': Icons.pets_rounded,
+                'Drawing': Icons.palette_rounded,
+                'Science': Icons.science_rounded,
+                'Good Habits': Icons.favorite_rounded,
+              };
+              final iconColors = <String, Color>{
+                'Stories': Color(0xFFE85D75),
+                'Learning': Color(0xFF3978D5),
+                'Rhymes': Color(0xFFB04BC8),
+                'Dance': Color(0xFFE68A25),
+                'Animals': Color(0xFF35A879),
+                'Drawing': Color(0xFFEA659D),
+                'Science': Color(0xFF398EBD),
+                'Good Habits': Color(0xFFE45B68),
+              };
+              return Wrap(
+                spacing: spacing,
+                runSpacing: 10,
+                children: categories.map((category) {
+                  final selected = selectedCategories.contains(category);
+                  final iconColor = iconColors[category] ?? const Color(0xFF7542B5);
+                  return SizedBox(
+                    width: tileWidth,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(28),
+                      onTap: () {
+                        _refreshSubPage(() {
+                          if (selected) {
+                            selectedCategories.remove(category);
+                          } else {
+                            selectedCategories.add(category);
+                          }
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                        decoration: BoxDecoration(
+                          gradient: selected
+                              ? const LinearGradient(colors: [Color(0xFFE4C8FF), Color(0xFFC99AFF)])
+                              : const LinearGradient(colors: [Color(0xFFFFFAFF), Color(0xFFF1E1FF)]),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(
+                            color: selected ? const Color(0xFF9145D4) : const Color(0xFFE0C4FF),
+                            width: selected ? 2 : 1.2,
+                          ),
+                          boxShadow: selected
+                              ? [BoxShadow(color: const Color(0xFF9B62D5).withValues(alpha: 0.18), blurRadius: 7, offset: const Offset(0, 3))]
+                              : [],
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(categoryIcons[category] ?? Icons.category_rounded, size: 23, color: iconColor),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                category,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF351477)),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: 20,
+                              height: 20,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: selected ? const Color(0xFF8738D5) : Colors.white,
+                                border: Border.all(color: selected ? const Color(0xFF8738D5) : const Color(0xFFB9A9CE), width: 1.5),
+                              ),
+                              child: selected ? const Icon(Icons.check_rounded, size: 14, color: Colors.white) : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
           ),
         ],
       ),
@@ -2426,7 +2871,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Kids Mode Protection', style: TextStyle(fontWeight: FontWeight.w900, color: darkColor)),
           const SizedBox(height: 3),
-          Text(_accessibilityEnabled ? 'Accessibility enabled • Protected' : 'Accessibility disabled • Tap to enable', style: TextStyle(fontSize: 11, color: _accessibilityEnabled ? const Color(0xFF159653) : const Color(0xFFB86A19), fontWeight: FontWeight.w700)),
+          Text(_accessibilityEnabled ? 'Accessibility enabled - Protected' : 'Accessibility disabled - Tap to enable', style: TextStyle(fontSize: 11, color: _accessibilityEnabled ? const Color(0xFF159653) : const Color(0xFFB86A19), fontWeight: FontWeight.w700)),
         ])),
         Switch.adaptive(
           value: _accessibilityEnabled,
@@ -2525,7 +2970,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     if (widget.isInitialSetup) {
       return _ParentSubPage(
         title: 'App Settings',
-        subtitle: 'Complete your child’s profile to get started',
+        subtitle: 'Complete your child''s profile to get started',
         icon: Icons.settings_rounded,
         actions: [
           IconButton(
@@ -2646,7 +3091,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
                   const SizedBox(height: 16),
                   const Center(
                     child: Text(
-                      'Made with ❤️ for little explorers',
+                      'Made with love for little explorers',
                       style: TextStyle(color: Colors.black38, fontSize: 11),
                     ),
                   ),
@@ -2684,50 +3129,181 @@ class _ParentSubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: const Color(0xFFE5F5FF),
       appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        backgroundColor: const Color(0xFFE5F5FF),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        foregroundColor: const Color(0xFF32166F),
+        title: const SizedBox.shrink(),
         actions: actions,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF6842D8), Color(0xFFAD85F4)]),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .2), borderRadius: BorderRadius.circular(17)),
-                      child: Icon(icon, color: Colors.white, size: 30),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-                          const SizedBox(height: 4),
-                          Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, pageConstraints) {
+            final screenWidth = pageConstraints.maxWidth;
+            final isTablet = screenWidth >= 600;
+            final boyWidth = isTablet ? 150.0 : 105.0;
+            final girlWidth = isTablet ? 150.0 : 105.0;
+
+            return Stack(
+              children: [
+                // Sky background
+                Positioned.fill(
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFFBCE8FF),
+                          Color(0xFFEAF7FF),
+                          Color(0xFFF5F0FF),
                         ],
                       ),
                     ),
-                  ],
+                  ),
+                ),
+
+                // Decorative clouds
+                Positioned(
+                  top: 15,
+                  left: -25,
+                  child: Container(
+                    width: 100,
+                    height: 45,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(40),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 75,
+                  right: -30,
+                  child: Container(
+                    width: 120,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(40),
+                    ),
+                  ),
+                ),
+
+                // Bottom grass decoration
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Image.asset(
+                      'assets/images/footer_grass.png',
+                      width: screenWidth,
+                      fit: BoxFit.fitWidth,
+                    ),
+                  ),
+                ),
+
+                // Main scrollable content
+                SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    isTablet ? 28 : 12,
+                    8,
+                    isTablet ? 28 : 12,
+                    100,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 850),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+// Illustrated header - reference design
+Column(
+  children: [
+    Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Image.asset(
+          'assets/images/header_boy.png',
+          width: boyWidth,
+          height: isTablet ? 150 : 115,
+          fit: BoxFit.contain,
+        ),
+
+        Expanded(
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: const Color(0xFF4A2191),
+                size: isTablet ? 38 : 32,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'App Settings',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: const Color(0xFF4A2191),
+                  fontSize: isTablet ? 26 : 21,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
-              const SizedBox(height: 20),
-              child,
             ],
           ),
+        ),
+
+        Image.asset(
+          'assets/images/header_girl.png',
+          width: girlWidth,
+          height: isTablet ? 150 : 115,
+          fit: BoxFit.contain,
+        ),
+      ],
+    ),
+
+    Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1B8),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: const Color(0xFFFFD95B),
+          width: 2,
+        ),
+      ),
+      child: Text(
+        "Let's make learning fun & safe!",
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: const Color(0xFF4A2191),
+          fontWeight: FontWeight.w900,
+          fontSize: isTablet ? 17 : 14,
+        ),
+      ),
+    ),
+  ],
+),
+
+                          const SizedBox(height: 16),
+
+                          // Settings content
+                          child,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -2922,7 +3498,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     }
     final age = calculateAge(birthDate!);
     if (age < 0 || age > 12) {
-      showAppMessage(context, 'Please select a valid age (0–12).');
+      showAppMessage(context, 'Please select a valid age (0-12).');
       return;
     }
 
@@ -3285,7 +3861,7 @@ final isShortScreen = screenHeight < 760;
                                         ),
                                         SizedBox(height: compact ? 4 : 6),
                                         Text(
-                                          'Let’s personalize your child’s experience! 💗',
+                                          "Let's personalize your child's experience!",
                                           textAlign: TextAlign.center,
                                           softWrap: true,
                                           style: TextStyle(
@@ -3670,20 +4246,56 @@ class KidsHomeScreen extends StatefulWidget {
 }
 
 class _KidsHomeScreenState extends State<KidsHomeScreen> {
-  static const List<String> homeCategories = ['All', 'Rhymes', 'Learning', 'Stories', 'Cartoons', 'Animals'];
+  List<String> get homeCategories => ['All', ...widget.categories];
   String selected = 'All';
   List<Map<String, dynamic>> videos = [];
   bool loading = true;
   String? error;
   int requestId = 0;
+  final ScrollController homeScrollController = ScrollController();
+  final Set<String> loadedHomeVideoIds = <String>{};
+  String? nextHomePageToken;
+  bool hasMoreHomeVideos = false;
+  bool isLoadingMoreHomeVideos = false;
 
-  String get languageCode => widget.language == 'Marathi' ? 'mr' : widget.language == 'Hindi' ? 'hi' : 'en';
+  String get languageCode {
+    const languageCodes = {
+      'English': 'en',
+      'Marathi': 'mr',
+      'Hindi': 'hi',
+      'Gujarati': 'gu',
+      'Tamil': 'ta',
+      'Telugu': 'te',
+      'Kannada': 'kn',
+      'Bangla': 'bn',
+      'Malayalam': 'ml',
+      'Punjabi': 'pa',
+      'Urdu': 'ur',
+      'Nepali': 'ne',
+      'Odia': 'or',
+      'Assamese': 'as',
+      'Sanskrit': 'sa',
+      'Kashmiri': 'ks',
+      'Sindhi': 'sd',
+      'Konkani': 'kok',
+      'Manipuri': 'mni',
+      'Bodo': 'brx',
+      'Dogri': 'doi',
+      'Maithili': 'mai',
+      'Santali': 'sat',
+      'French': 'fr',
+      'Spanish': 'es',
+    };
+
+    return languageCodes[widget.language] ?? 'en';
+  }
 
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     WidgetsBinding.instance.addPostFrameCallback((_) => _enableProtection());
+    homeScrollController.addListener(_onHomeScroll);
     loadHomeVideos('All');
   }
 
@@ -3694,21 +4306,139 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
     } catch (e) { debugPrint('HOME KIDS MODE: $e'); }
   }
 
+  void _onHomeScroll() {
+    if (!homeScrollController.hasClients) return;
+    if (homeScrollController.position.extentAfter < 700) {
+      loadMoreHomeVideos();
+    }
+  }
+
   Future<void> loadHomeVideos(String category) async {
     final request = ++requestId;
-    setState(() { selected = category; loading = true; error = null; videos = []; });
+    loadedHomeVideoIds.clear();
+    nextHomePageToken = null;
+    hasMoreHomeVideos = false;
+    isLoadingMoreHomeVideos = false;
+
+    setState(() {
+      selected = category;
+      loading = true;
+      error = null;
+      videos = [];
+    });
+
     try {
-      final uri = Uri.parse('$apiBaseUrl/home-videos').replace(queryParameters: {'category': category, 'language': languageCode});
+      final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
+        queryParameters: {'category': category, 'language': languageCode},
+      );
       final response = await http.get(uri).timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) throw Exception('Server error: ${response.statusCode}');
+
+      if (response.statusCode != 200) {
+        throw Exception('Server error: ${response.statusCode}');
+      }
+
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final list = (data['videos'] as List? ?? []).map((v) => Map<String, dynamic>.from(v)).toList();
+      final rawList = (data['videos'] as List? ?? []);
+
+      final list = rawList
+          .map((v) => Map<String, dynamic>.from(v))
+          .where((video) {
+            final id = video['videoId']?.toString() ?? '';
+            return id.isNotEmpty && loadedHomeVideoIds.add(id);
+          })
+          .toList();
+
+      list.shuffle();
+
       if (!mounted || request != requestId) return;
-      setState(() { videos = list; loading = false; });
+
+      setState(() {
+        videos = list;
+        nextHomePageToken = data['nextPageToken']?.toString();
+        hasMoreHomeVideos = nextHomePageToken != null;
+        loading = false;
+      });
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onHomeScroll();
+      });
     } catch (e) {
       if (!mounted || request != requestId) return;
-      setState(() { loading = false; error = e.toString(); });
+      setState(() {
+        loading = false;
+        error = e.toString();
+      });
     }
+  }
+
+  Future<void> loadMoreHomeVideos() async {
+    if (!mounted ||
+        loading ||
+        isLoadingMoreHomeVideos ||
+        !hasMoreHomeVideos ||
+        nextHomePageToken == null) {
+      return;
+    }
+
+    final request = requestId;
+    final category = selected;
+    final pageToken = nextHomePageToken!;
+
+    setState(() => isLoadingMoreHomeVideos = true);
+
+    try {
+      final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
+        queryParameters: {
+          'category': category,
+          'language': languageCode,
+          'pageToken': pageToken,
+        },
+      );
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 20));
+
+      if (response.statusCode != 200) {
+        throw Exception('Server error: ${response.statusCode}');
+      }
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final rawList = (data['videos'] as List? ?? []);
+
+      final newVideos = rawList
+          .map((v) => Map<String, dynamic>.from(v))
+          .where((video) {
+            final id = video['videoId']?.toString() ?? '';
+            return id.isNotEmpty && loadedHomeVideoIds.add(id);
+          })
+          .toList();
+
+      newVideos.shuffle();
+
+      if (!mounted || request != requestId || category != selected) return;
+
+      setState(() {
+        videos.addAll(newVideos);
+        nextHomePageToken = data['nextPageToken']?.toString();
+        hasMoreHomeVideos = nextHomePageToken != null;
+        isLoadingMoreHomeVideos = false;
+      });
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onHomeScroll();
+      });
+    } catch (e) {
+      debugPrint('HOME LOAD MORE ERROR: $e');
+      if (!mounted || request != requestId) return;
+      setState(() => isLoadingMoreHomeVideos = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    requestId++;
+    homeScrollController.removeListener(_onHomeScroll);
+    homeScrollController.dispose();
+    super.dispose();
   }
 
   Future<void> openParentControls() async {
@@ -3720,6 +4450,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF101014),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         backgroundColor: const Color(0xFF101014), foregroundColor: Colors.white,
         titleSpacing: 16,
         title: Row(children: [
@@ -3744,7 +4475,20 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
           : error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.wifi_off_rounded, color: Colors.white70, size: 42), const SizedBox(height: 12), const Text('Videos load nahi zale', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), const SizedBox(height: 12), Text(error!, style: const TextStyle(color: Colors.white60), textAlign: TextAlign.center), TextButton(onPressed: () => loadHomeVideos(selected), child: const Text('Retry'))])))
           : videos.isEmpty ? const Center(child: Text('No videos found. Try another category.', style: TextStyle(color: Colors.white70)))
           : RefreshIndicator(color: const Color(0xFFFFD45E), onRefresh: () => loadHomeVideos(selected), child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20), itemCount: videos.length, itemBuilder: (context, index) {
+              controller: homeScrollController,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              itemCount: videos.length + (hasMoreHomeVideos ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index >= videos.length) {
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: isLoadingMoreHomeVideos
+                          ? const CircularProgressIndicator(color: Color(0xFFFFD45E))
+                          : const SizedBox(height: 24),
+                    ),
+                  );
+                }
                 final video = videos[index];
                 final thumb = video['thumbnail']?.toString() ?? '';
                 final title = video['title']?.toString() ?? 'Kids video';
@@ -3753,11 +4497,11 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ClipRRect(borderRadius: BorderRadius.circular(17), child: AspectRatio(aspectRatio: 16/9, child: Stack(fit: StackFit.expand, children: [
                       thumb.isNotEmpty ? Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFF34313D), child: const Icon(Icons.video_library_rounded, color: Colors.white54, size: 45))) : Container(color: const Color(0xFF34313D)),
-                      Align(alignment: Alignment.bottomRight, child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)), child: const Text('▶ PLAY', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)))),
+                      Align(alignment: Alignment.bottomRight, child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)), child: const Text('PLAY', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)))),
                     ]))),
                     const SizedBox(height: 10), Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Container(width: 36, height: 36, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFFF9CC5), Color(0xFF8D70F2)])), child: const Icon(Icons.child_friendly_rounded, color: Colors.white, size: 21)),
-                      const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('${video['channelTitle'] ?? 'KidzShorts'}  •  Kids video', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11))])),
+                      const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('${video['channelTitle'] ?? 'KidzShorts'} | Kids video', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11))])),
                       const Icon(Icons.more_vert_rounded, color: Colors.white70),
                     ]),
                   ]),
@@ -3766,7 +4510,10 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
             )),
         ),
       ]),
-      bottomNavigationBar: _KidzBottomBar(selectedIndex: 0, onHome: () {}, onShorts: () => Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories)))),
+      bottomNavigationBar: _KidzBottomBar(selectedIndex: 0, onHome: () {}, onShorts: () async {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories)));
+        if (mounted) loadHomeVideos(selected);
+      }),
     );
   }
 }
@@ -3860,10 +4607,14 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   bool _resumeAfterAppBackground = false;
   ModalRoute<dynamic>? _subscribedRoute;
   final List<String> supportedCategories = [
-    'Rhymes',
-    'Education',
     'Stories',
-    'Cartoons',
+    'Learning',
+    'Rhymes',
+    'Dance',
+    'Animals',
+    'Drawing',
+    'Science',
+    'Good Habits',
   ];
 
   final PageController pageController = PageController();
@@ -3897,14 +4648,35 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   final Set<String> loadedVideoIds = {};
 
   String get languageCode {
-    switch (widget.language) {
-      case 'Marathi':
-        return 'mr';
-      case 'Hindi':
-        return 'hi';
-      default:
-        return 'en';
-    }
+    const languageCodes = {
+      'English': 'en',
+      'Marathi': 'mr',
+      'Hindi': 'hi',
+      'Gujarati': 'gu',
+      'Tamil': 'ta',
+      'Telugu': 'te',
+      'Kannada': 'kn',
+      'Bangla': 'bn',
+      'Malayalam': 'ml',
+      'Punjabi': 'pa',
+      'Urdu': 'ur',
+      'Nepali': 'ne',
+      'Odia': 'or',
+      'Assamese': 'as',
+      'Sanskrit': 'sa',
+      'Kashmiri': 'ks',
+      'Sindhi': 'sd',
+      'Konkani': 'kok',
+      'Manipuri': 'mni',
+      'Bodo': 'brx',
+      'Dogri': 'doi',
+      'Maithili': 'mai',
+      'Santali': 'sat',
+      'French': 'fr',
+      'Spanish': 'es',
+    };
+
+    return languageCodes[widget.language] ?? 'en';
   }
 
   @override
@@ -4264,6 +5036,8 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
           })
           .toList();
 
+      result.shuffle();
+
       if (result.isEmpty) {
         throw Exception('No videos found');
       }
@@ -4346,6 +5120,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
             return id.isNotEmpty && loadedVideoIds.add(id);
           })
           .toList();
+      newVideos.shuffle();
 
       if (!mounted ||
           currentRequest != requestVersion ||
@@ -4688,7 +5463,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
                                 ),
                                 const SizedBox(height: 12),
                                 const Text(
-                                  'Videos load झाले नाहीत',
+                                  'Videos could not be loaded. Please try again.',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,
@@ -4891,7 +5666,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
                                               BorderRadius.circular(18),
                                         ),
                                         child: Text(
-                                          '✨ ${videos[currentIndex]['category'] ?? selectedCategory}',
+                                          '',
                                           style: const TextStyle(
                                             color: Colors.white,
                                             fontSize: 10,
