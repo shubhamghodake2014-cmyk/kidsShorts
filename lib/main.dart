@@ -1548,6 +1548,10 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   }
 
   Future<void> _openUsageReport() async {
+    debugPrint('PARENT CHILD LIST COUNT: ${children.length}');
+    for (final child in children) {
+      debugPrint("PARENT CHILD DATA: id=${child['id']} name=${child['childName']} avatarIndex=${child['avatarIndex']} photo=${child['childPhotoPath']}");
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -3800,7 +3804,25 @@ class _UsageReportContentState extends State<_UsageReportContent> {
           ]),
         ),
         const SizedBox(height: 18),
-        sectionTitle('Choose Child', Icons.child_care_rounded, const Color(0xFF8E48C7)),
+        Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFF83C5), Color(0xFF9B70F5), Color(0xFF67C9FF)],
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.child_care_rounded, color: Colors.white, size: 23),
+          ),
+          const SizedBox(width: 9),
+          const Expanded(
+            child: Text('Choose Child', style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF351477),
+            )),
+          ),
+        ]),
         const SizedBox(height: 10),
         if (widget.children.isEmpty)
           emptyMessage('No child profile found. Add a child profile to view reports.')
@@ -3811,6 +3833,8 @@ class _UsageReportContentState extends State<_UsageReportContent> {
               final selected = id == (selectedChildId ?? widget.activeChildId);
               final name = child['childName']?.toString() ?? 'Child';
               final photoPath = child['childPhotoPath']?.toString();
+              final childAvatarIndex =
+                  (child['avatarIndex'] as num?)?.toInt() ?? 0;
               return Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -3878,10 +3902,11 @@ class _UsageReportContentState extends State<_UsageReportContent> {
                                           width: 76,
                                           height: 76,
                                         )
-                                      : const Icon(
-                                          Icons.face_rounded,
-                                          color: Color(0xFF7542B5),
-                                          size: 48,
+                                      : Image.asset(
+                                          'assets/images/default_child_avatar.png',
+                                          fit: BoxFit.cover,
+                                          width: 76,
+                                          height: 76,
                                         ),
                                 ),
                               ),
