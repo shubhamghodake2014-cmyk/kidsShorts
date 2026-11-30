@@ -3408,7 +3408,7 @@ Column(
               ),
               const SizedBox(height: 4),
               Text(
-                'App Settings',
+                title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: const Color(0xFF4A2191),
@@ -3683,7 +3683,23 @@ class _UsageReportContentState extends State<_UsageReportContent> {
 
   Widget sectionTitle(String title, IconData icon, Color color) {
     return Row(children: [
-      Icon(icon, color: color, size: 22),
+      if (title == 'Usage Overview')
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFF75B5), Color(0xFF9B68ED), Color(0xFF55C5F5)],
+            ),
+            borderRadius: BorderRadius.circular(13),
+            boxShadow: [
+              BoxShadow(color: const Color(0xFF9B68ED).withValues(alpha: 0.25), blurRadius: 9, offset: const Offset(0, 4)),
+            ],
+          ),
+          child: Icon(icon, color: Colors.white, size: 24),
+        )
+      else
+        Icon(icon, color: color, size: 22),
       const SizedBox(width: 8),
       Expanded(child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF351477)))),
     ]);
@@ -3731,7 +3747,7 @@ class _UsageReportContentState extends State<_UsageReportContent> {
       Container(
         width: double.infinity,
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
+        decoration: BoxDecoration(image: const DecorationImage(image: AssetImage('assets/images/screen_time_pastel_background.png'), fit: BoxFit.cover), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
         child: _usageLoading
             ? const Center(child: CircularProgressIndicator())
             : _usageError != null
@@ -3782,28 +3798,6 @@ class _UsageReportContentState extends State<_UsageReportContent> {
       final averageLabel = _usageLoading ? 'Loading...' : (_usageError != null ? 'Unavailable' : (sessionsCount > 0 ? formatUsageDuration(averageSeconds) : 'No data yet'));
 
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Color(0xFF6D35C5), Color(0xFF9B59D0), Color(0xFFCB75D9)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(color: const Color(0xFF7542B5).withValues(alpha: 0.22), blurRadius: 14, offset: const Offset(0, 6))],
-          ),
-          child: Column(children: [
-            const Text('🌈', style: TextStyle(fontSize: 30)),
-            const Text('Little Star Usage Report', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 6),
-            Text('Let’s see how your little one learns and grows!', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12)),
-            const SizedBox(height: 13),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.19), borderRadius: BorderRadius.circular(20)),
-              child: Text(selectedChild?['childName']?.toString() ?? 'Child Profile', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 18),
         Row(children: [
           Container(
             width: 36,
@@ -3954,8 +3948,7 @@ class _UsageReportContentState extends State<_UsageReportContent> {
         sectionTitle('Usage Overview', Icons.query_stats_rounded, const Color(0xFF5D54C7)),
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.all(2),
           child: Row(children: ['Today', '7 Days', '30 Days'].map((period) {
             final selected = selectedPeriod == period;
             return Expanded(child: GestureDetector(
@@ -3963,25 +3956,165 @@ class _UsageReportContentState extends State<_UsageReportContent> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 padding: const EdgeInsets.symmetric(vertical: 11),
-                decoration: BoxDecoration(color: selected ? const Color(0xFF7542B5) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
-                child: Text(period, textAlign: TextAlign.center, style: TextStyle(color: selected ? Colors.white : const Color(0xFF654C86), fontWeight: FontWeight.w800, fontSize: 12)),
+                decoration: BoxDecoration(
+                  gradient: selected
+                      ? const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [Color(0xFFFFFFFF), Color(0xFFE9D8FF)],
+                        )
+                      : null,
+                  color: selected ? null : Colors.transparent,
+                  border: selected ? Border.all(color: const Color(0xFF6542A5), width: 1.5) : null,
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                child: Text(period, textAlign: TextAlign.center, style: TextStyle(color: selected ? const Color(0xFF4B287F) : const Color(0xFF654C86), fontWeight: FontWeight.w800, fontSize: 12)),
               ),
             ));
           }).toList()),
         ),
         const SizedBox(height: 12),
         Wrap(spacing: 14, runSpacing: 14, children: [
-          SizedBox(width: cardWidth, child: statCard('Screen Time', screenTimeLabel, _usageError ?? 'Actual watch time', Icons.timer_rounded, const Color(0xFF7352CC))),
-          SizedBox(width: cardWidth, child: statCard('Daily Limit', limitLabel, limitLabel == 'No limit' ? 'Screen-time limit is off' : 'Child-specific daily setting', Icons.flag_rounded, const Color(0xFF16A58A))),
-          SizedBox(width: cardWidth, child: statCard('Videos Watched', videosLabel, 'Unique videos watched', Icons.ondemand_video_rounded, const Color(0xFFEA8A35))),
-          SizedBox(width: cardWidth, child: statCard('Average Session', averageLabel, 'Average completed session', Icons.hourglass_bottom_rounded, const Color(0xFFE16C9A))),
+          SizedBox(
+            width: cardWidth,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 150),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                image: const DecorationImage(
+                  image: AssetImage('assets/images/screen_time_pastel_background.png'),
+                  fit: BoxFit.cover,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFDCCBFA)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x1A8060B5), blurRadius: 12, offset: Offset(0, 5)),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('Screen Time', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF493078), fontSize: 14, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 5),
+                        Text(screenTimeLabel, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF35165F), fontSize: 25, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 12),
+                        RichText(
+                          text: TextSpan(
+                            children: [
+                              const TextSpan(text: 'Daily Limit: ', style: TextStyle(color: Color(0xFF604486), fontSize: 12, fontWeight: FontWeight.w800)),
+                              TextSpan(text: limitLabel, style: const TextStyle(color: Color(0xFF493078), fontSize: 14, fontWeight: FontWeight.w900)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Image.asset(
+                    'assets/images/cute_clock_3d.png',
+                    width: 96,
+                    height: 96,
+                    fit: BoxFit.contain,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: cardWidth,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 150),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                image: const DecorationImage(
+                  image: AssetImage('assets/images/screen_time_pastel_background.png'),
+                  fit: BoxFit.cover,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE8C5A0)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x1A8060B5), blurRadius: 12, offset: Offset(0, 5)),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('Videos Watched', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF493078), fontSize: 14, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 5),
+                        Text(videosLabel, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF35165F), fontSize: 25, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 12),
+                        const Text('Unique videos watched', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF604486), fontSize: 12, fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Image.asset(
+                    'assets/images/videos_watched_3d_clapperboard_crop.png',
+                    width: 96,
+                    height: 96,
+                    fit: BoxFit.contain,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: cardWidth,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 150),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                image: const DecorationImage(
+                  image: AssetImage('assets/images/screen_time_pastel_background.png'),
+                  fit: BoxFit.cover,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE8C5A0)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x1A8060B5), blurRadius: 12, offset: Offset(0, 5)),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('Average Session', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF493078), fontSize: 14, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 5),
+                        Text(averageLabel, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF35165F), fontSize: 25, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 12),
+                        const Text('Average completed session', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF604486), fontSize: 12, fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Image.asset(
+                    'assets/images/average_session_3d.png',
+                    width: 96,
+                    height: 96,
+                    fit: BoxFit.contain,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ]),
         const SizedBox(height: 20),
         sectionTitle('Weekly Screen Time', Icons.bar_chart_rounded, const Color(0xFF6C4BC2)),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
+          decoration: BoxDecoration(image: const DecorationImage(image: AssetImage('assets/images/screen_time_pastel_background.png'), fit: BoxFit.cover), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
           child: Column(children: [
             Builder(builder: (context) {
               final daily = _usageSummary['dailySeconds'] as Map<String, int>? ?? {};
@@ -4017,7 +4150,7 @@ class _UsageReportContentState extends State<_UsageReportContent> {
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(image: const DecorationImage(image: AssetImage('assets/images/screen_time_pastel_background.png'), fit: BoxFit.cover), borderRadius: BorderRadius.circular(20)),
           child: Column(children: [
             if (reportCategories.isEmpty)
               emptyMessage('No categories selected for this child.')
@@ -4029,22 +4162,7 @@ class _UsageReportContentState extends State<_UsageReportContent> {
         const SizedBox(height: 20),
         watchedVideosSection(),
         const SizedBox(height: 20),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(17),
-          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFFF2C8), Color(0xFFFFE3B0)]), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFFFD77A))),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.lightbulb_rounded, color: Color(0xFFE49A24), size: 25),
-              SizedBox(width: 8),
-              Text('Parent Tips', style: TextStyle(color: Color(0xFF79501D), fontWeight: FontWeight.w900, fontSize: 17)),
-            ]),
-            SizedBox(height: 9),
-            Text('• Enjoy learning videos together with your child.\n• Encourage breaks between screen sessions.\n• Balance screen time with play, stories and outdoor activities.', style: TextStyle(color: Color(0xFF795D35), height: 1.6, fontSize: 12)),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        const Center(child: Text('Made with 💜 for little learners', style: TextStyle(color: Color(0xFF765A9D), fontWeight: FontWeight.w800, fontSize: 12))),
+        const Center(child: Text('Made with love for little learners', style: TextStyle(color: Color(0xFF765A9D), fontWeight: FontWeight.w800, fontSize: 12))),
       ]);
     });
   }

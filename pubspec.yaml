@@ -1,4 +1,4 @@
-name: kidz_shorts
+﻿name: kidz_shorts
 description: "A new Flutter project."
 publish_to: 'none'
 version: 1.0.0+1
@@ -29,6 +29,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/images/average_session_3d.png
     - assets/images/kidz_mascot.png
     - assets/images/child_girl.png
     - assets/images/header_boy.png
@@ -44,3 +45,6 @@ flutter:
     - assets/images/profile_girl.png
     - assets/images/add_child_girl.png
     - assets/images/default_child_avatar.png
+    - assets/images/screen_time_pastel_background.png
+    - assets/images/cute_clock_3d.png
+    - assets/images/videos_watched_3d_clapperboard_crop.png
