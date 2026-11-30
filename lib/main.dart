@@ -1,4 +1,4 @@
-
+﻿
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1820,7 +1820,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           .toList();
       String? savedActiveChildId = activeChildId;
 
-      if (childName.trim().isNotEmpty && birthDate != null) {
+      if ((childName.trim().isNotEmpty && birthDate != null) || activeChildId != null) {
         final profileId = activeChildId ??
             (updatedChildren.isNotEmpty
                 ? updatedChildren.first['id']?.toString() ?? 'child_1'
@@ -1833,8 +1833,8 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         final profile = <String, dynamic>{
           if (profileIndex >= 0) ...updatedChildren[profileIndex],
           'id': profileId,
-          'childName': childName.trim(),
-          'birthDate': Timestamp.fromDate(birthDate!),
+          if (childName.trim().isNotEmpty) 'childName': childName.trim(),
+          if (birthDate != null) 'birthDate': Timestamp.fromDate(birthDate!),
           'avatarIndex': avatarIndex,
           'childPhotoPath': childPhotoPath,
           'ageGroup': ageGroup,
@@ -1860,6 +1860,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         'language': language,
         'screenTimeMinutes': noScreenTimeLimit ? 0 : screenTime.toInt(),
         'categories': selectedCategories.toList(),
+        'children': updatedChildren,
         'setupCompleted': true,
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -1886,6 +1887,8 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
               categories: selectedCategories.toList(),
               activeChildId: savedActiveChildId,
               userId: user.uid,
+                                dailyLimitMinutes: screenTime.round(),
+                                noScreenTimeLimit: noScreenTimeLimit,
             ),
           ),
           (route) => false,
@@ -2191,7 +2194,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
 
 
 Widget buildScreenTime() {
-  final presets = [15, 30, 45, 60, 90, 120];
+  final presets = [1, 15, 30, 45, 60, 90, 120];
 
   String timeLabel(int minutes) {
     if (minutes < 60) return '$minutes min';
@@ -3223,6 +3226,8 @@ Widget buildAgeGroup() {
                                 categories: selectedCategories.toList(),
                                 activeChildId: activeChildId,
                                 userId: FirebaseAuth.instance.currentUser?.uid ?? '',
+                                dailyLimitMinutes: screenTime.round(),
+                                noScreenTimeLimit: noScreenTimeLimit,
                               ),
                             ),
                           );
@@ -3617,7 +3622,10 @@ class _UsageReportContentState extends State<_UsageReportContent> {
 
   String get limitLabel {
     final child = selectedChild;
-    final childMinutes = (child?['screenTimeMinutes'] as num?)?.toInt();
+    final isActiveChild = selectedChildId == widget.activeChildId;
+    final childMinutes = isActiveChild
+        ? (widget.noScreenTimeLimit ? 0 : widget.dailyLimitMinutes)
+        : (child?['screenTimeMinutes'] as num?)?.toInt();
     if (childMinutes != null) {
       if (childMinutes == 0) return 'No limit';
       final hours = childMinutes ~/ 60;
@@ -5320,6 +5328,8 @@ class KidsHomeScreen extends StatefulWidget {
   final List<String> categories;
   final String? activeChildId;
   final String userId;
+  final int dailyLimitMinutes;
+  final bool noScreenTimeLimit;
 
   const KidsHomeScreen({
     super.key,
@@ -5327,6 +5337,8 @@ class KidsHomeScreen extends StatefulWidget {
     required this.categories,
     this.activeChildId,
     required this.userId,
+    this.dailyLimitMinutes = 30,
+    this.noScreenTimeLimit = false,
   });
 
   @override
@@ -5592,7 +5604,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                 final thumb = video['thumbnail']?.toString() ?? '';
                 final title = video['title']?.toString() ?? 'Kids video';
                 return Padding(padding: const EdgeInsets.only(bottom: 20), child: InkWell(
-                  borderRadius: BorderRadius.circular(17), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HomeVideoPlayerScreen(video: video, childId: widget.activeChildId, userId: widget.userId, category: selected))),
+                  borderRadius: BorderRadius.circular(17), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HomeVideoPlayerScreen(video: video, childId: widget.activeChildId, userId: widget.userId, category: selected, dailyLimitMinutes: widget.dailyLimitMinutes, noScreenTimeLimit: widget.noScreenTimeLimit))),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ClipRRect(borderRadius: BorderRadius.circular(17), child: AspectRatio(aspectRatio: 16/9, child: Stack(fit: StackFit.expand, children: [
                       thumb.isNotEmpty ? Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFF34313D), child: const Icon(Icons.video_library_rounded, color: Colors.white54, size: 45))) : Container(color: const Color(0xFF34313D)),
@@ -5610,25 +5622,242 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
         ),
       ]),
       bottomNavigationBar: _KidzBottomBar(selectedIndex: 0, onHome: () {}, onShorts: () async {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories, activeChildId: widget.activeChildId, userId: widget.userId)));
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories, activeChildId: widget.activeChildId, userId: widget.userId, dailyLimitMinutes: widget.dailyLimitMinutes, noScreenTimeLimit: widget.noScreenTimeLimit)));
         if (mounted) loadHomeVideos(selected);
       }),
     );
   }
 }
 
+Future<Map<String, int>> checkChildDailyScreenTime({
+  required String userId,
+  required String? childId,
+  required int fallbackLimitMinutes,
+  required bool fallbackUnlimited,
+}) async {
+  if (userId.isEmpty || childId == null || childId.isEmpty) {
+    return {
+      'limitMinutes': fallbackUnlimited ? 0 : fallbackLimitMinutes,
+      'usedSeconds': 0,
+    };
+  }
+
+  final settingsDoc = await parentSettingsRef(userId).get();
+  final data = settingsDoc.data() ?? <String, dynamic>{};
+
+  int limitMinutes = fallbackUnlimited
+      ? 0
+      : (data['screenTimeMinutes'] as num?)?.toInt() ?? fallbackLimitMinutes;
+
+  final children = data['children'];
+  if (children is List) {
+    for (final item in children) {
+      if (item is Map && item['id']?.toString() == childId) {
+        final profileMinutes = item['screenTimeMinutes'];
+        if (profileMinutes is num) {
+          limitMinutes = profileMinutes.toInt();
+        }
+        break;
+      }
+    }
+  }
+
+  final now = DateTime.now();
+  final dateKey =
+      '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+  final usageDoc = await parentSettingsRef(userId)
+      .collection('usage')
+      .doc(childId)
+      .collection('days')
+      .doc(dateKey)
+      .get();
+
+  final usedSeconds =
+      (usageDoc.data()?['screenTimeSeconds'] as num?)?.toInt() ?? 0;
+
+  return {
+    'limitMinutes': limitMinutes,
+    'usedSeconds': usedSeconds,
+  };
+}
+class ScreenTimeLimitScreen extends StatefulWidget {
+  final String userId;
+  final String? childId;
+
+  const ScreenTimeLimitScreen({
+    super.key,
+    required this.userId,
+    required this.childId,
+  });
+
+  @override
+  State<ScreenTimeLimitScreen> createState() => _ScreenTimeLimitScreenState();
+}
+
+class _ScreenTimeLimitScreenState extends State<ScreenTimeLimitScreen>
+    with RouteAware {
+  ModalRoute<dynamic>? _subscribedRoute;
+  bool _checkingSettings = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        kidzRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      kidzRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() {
+    _checkUpdatedLimit();
+  }
+
+  Future<void> _checkUpdatedLimit() async {
+    if (_checkingSettings || !mounted) return;
+    _checkingSettings = true;
+
+    try {
+      final settingsDoc =
+          await parentSettingsRef(widget.userId).get();
+      final data = settingsDoc.data() ?? <String, dynamic>{};
+
+      int limitMinutes =
+          (data['screenTimeMinutes'] as num?)?.toInt() ?? 30;
+
+      final children = data['children'];
+      if (children is List && widget.childId != null) {
+        for (final item in children) {
+          if (item is Map &&
+              item['id']?.toString() == widget.childId) {
+            final profileMinutes = item['screenTimeMinutes'];
+            if (profileMinutes is num) {
+              limitMinutes = profileMinutes.toInt();
+            }
+            break;
+          }
+        }
+      }
+
+      int usedSeconds = 0;
+      if (widget.childId != null && widget.childId!.isNotEmpty) {
+        final now = DateTime.now();
+        final dateKey =
+            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+        final usageDoc = await parentSettingsRef(widget.userId)
+            .collection('usage')
+            .doc(widget.childId)
+            .collection('days')
+            .doc(dateKey)
+            .get();
+
+        usedSeconds =
+            (usageDoc.data()?['screenTimeSeconds'] as num?)?.toInt() ?? 0;
+      }
+
+      if (!mounted) return;
+
+      if (limitMinutes == 0 || usedSeconds < limitMinutes * 60) {
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      debugPrint('Screen limit refresh failed: $error');
+    } finally {
+      _checkingSettings = false;
+    }
+  }
+
+  Future<void> _openParentControl() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ParentLoginScreen(),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    kidzRouteObserver.unsubscribe(this);
+    _subscribedRoute = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF101018),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.lock_clock_rounded,
+                    color: Color(0xFFFFD45E),
+                    size: 76,
+                  ),
+                  const SizedBox(height: 28),
+                  const Text(
+                    "Today's Screen Time Limit Is Over",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'You have used your screen time for today.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 36),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _openParentControl,
+                      child: const Text('Parent Control'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 class HomeVideoPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> video;
   final String? childId;
   final String userId;
   final String category;
-  const HomeVideoPlayerScreen({super.key, required this.video, required this.childId, required this.userId, required this.category});
+  final int dailyLimitMinutes;
+  final bool noScreenTimeLimit;
+  const HomeVideoPlayerScreen({super.key, required this.video, required this.childId, required this.userId, required this.category, required this.dailyLimitMinutes, required this.noScreenTimeLimit});
   @override
   State<HomeVideoPlayerScreen> createState() => _HomeVideoPlayerScreenState();
 }
 
 class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with WidgetsBindingObserver {
-  late final YoutubePlayerController controller;
+  YoutubePlayerController? controller;
+  bool _homePlayerReady = false;
 
 
   DocumentReference<Map<String, dynamic>> _homeUsageDayRef() {
@@ -5683,7 +5912,8 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
     }
   }
   void _startHomeUsageTimer() {
-    if (_homeUsageTickTimer?.isActive == true) return;
+    if (_homeUsageTickTimer?.isActive == true ||
+        _limitEnforcementInProgress) return;
     _homeUsageLastTick = DateTime.now();
     _homeUsageTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       final now = DateTime.now();
@@ -5697,6 +5927,14 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
         _homeUsagePendingSeconds += elapsed;
         _homeUsageSessionSeconds += elapsed;
         _homeUsageVideoSeconds += elapsed;
+        _homeUsedSeconds += elapsed;
+
+        if (_homeDailyLimitMinutes > 0 &&
+            _homeUsedSeconds >= _homeDailyLimitMinutes * 60) {
+          _enforceHomeDailyLimit();
+          return;
+        }
+
         if (_homeUsagePendingSeconds >= 15) {
           _flushHomeUsage();
         }
@@ -5718,23 +5956,156 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
   int _homeUsageVideoSeconds = 0;
   bool _homeUsageSaving = false;
   bool _homeUsageVideoCounted = false;
+  int _homeDailyLimitMinutes = 0;
+  int _homeUsedSeconds = 0;
+  bool _limitEnforcementInProgress = false;
+
+  Future<void> _enforceHomeDailyLimit() async {
+    if (_limitEnforcementInProgress || !mounted) return;
+    _limitEnforcementInProgress = true;
+    _homeUsageIsPlaying = false;
+    _stopHomeUsageTimer();
+    controller?.pauseVideo();
+
+    while (_homeUsageSaving) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    await _flushHomeUsage();
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Daily screen time limit reached'),
+        content: const Text("Today's screen time is over. Ask a parent to continue."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ScreenTimeLimitScreen(
+          userId: widget.userId,
+          childId: widget.childId,
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    try {
+      final status = await checkChildDailyScreenTime(
+        userId: widget.userId,
+        childId: widget.childId,
+        fallbackLimitMinutes: widget.dailyLimitMinutes,
+        fallbackUnlimited: widget.noScreenTimeLimit,
+      );
+      _homeDailyLimitMinutes = status['limitMinutes'] ?? widget.dailyLimitMinutes;
+      _homeUsedSeconds = status['usedSeconds'] ?? _homeUsedSeconds;
+
+      if (_homeDailyLimitMinutes == 0 ||
+          _homeUsedSeconds < _homeDailyLimitMinutes * 60) {
+        _limitEnforcementInProgress = false;
+        controller?.playVideo();
+      }
+    } catch (error) {
+      debugPrint('Home daily limit recheck failed: $error');
+    }
+  }
+  Future<void> _initializeHomePlayer() async {
+    try {
+      final status = await checkChildDailyScreenTime(
+        userId: widget.userId,
+        childId: widget.childId,
+        fallbackLimitMinutes: widget.dailyLimitMinutes,
+        fallbackUnlimited: widget.noScreenTimeLimit,
+      );
+
+      final limitMinutes = status['limitMinutes'] ?? widget.dailyLimitMinutes;
+      final usedSeconds = status['usedSeconds'] ?? 0;
+      _homeDailyLimitMinutes = limitMinutes;
+      _homeUsedSeconds = usedSeconds;
+
+      if (limitMinutes > 0 && usedSeconds >= limitMinutes * 60) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text("Daily screen time limit reached"),
+            content: const Text("Today's screen time is over. Ask a parent to continue."),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ScreenTimeLimitScreen(
+              userId: widget.userId,
+              childId: widget.childId,
+            ),
+          ),
+        );
+        if (!mounted) return;
+
+        final updatedStatus = await checkChildDailyScreenTime(
+          userId: widget.userId,
+          childId: widget.childId,
+          fallbackLimitMinutes: widget.dailyLimitMinutes,
+          fallbackUnlimited: widget.noScreenTimeLimit,
+        );
+        final updatedLimit = updatedStatus['limitMinutes'] ?? limitMinutes;
+        final updatedUsed = updatedStatus['usedSeconds'] ?? usedSeconds;
+        if (updatedLimit > 0 && updatedUsed >= updatedLimit * 60) return;
+      }
+
+      if (!mounted) return;
+      final id = widget.video['videoId'].toString();
+      final newController = YoutubePlayerController.fromVideoId(
+        videoId: id,
+        autoPlay: true,
+        params: const YoutubePlayerParams(
+          showControls: true,
+          showFullscreenButton: false,
+        ),
+      );
+      controller = newController;
+      _homePlayerSubscription = newController.stream.listen((value) {
+        if (value.playerState == PlayerState.playing) {
+          _homeUsageIsPlaying = true;
+          _startHomeUsageTimer();
+        } else if (value.playerState == PlayerState.paused ||
+            value.playerState == PlayerState.ended) {
+          _homeUsageIsPlaying = false;
+          _stopHomeUsageTimer();
+          _flushHomeUsage();
+        }
+      });
+      setState(() => _homePlayerReady = true);
+    } catch (error) {
+      debugPrint('Home daily limit check failed: $error');
+      if (mounted) setState(() => _homePlayerReady = true);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final id = widget.video['videoId'].toString();
-    controller = YoutubePlayerController.fromVideoId(videoId: id, autoPlay: true, params: const YoutubePlayerParams(showControls: true, showFullscreenButton: false));
-    _homePlayerSubscription = controller.stream.listen((value) {
-      if (value.playerState == PlayerState.playing) {
-        _homeUsageIsPlaying = true;
-        _startHomeUsageTimer();
-      } else if (value.playerState == PlayerState.paused ||
-          value.playerState == PlayerState.ended) {
-        _homeUsageIsPlaying = false;
-        _stopHomeUsageTimer();
-      _flushHomeUsage();
-      }
-    });
+    _initializeHomePlayer();
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -5751,11 +6122,50 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
     _flushHomeUsage(closeSession: true);
     WidgetsBinding.instance.removeObserver(this);
     _homePlayerSubscription?.cancel();
-    controller.close();
+    controller?.close();
     super.dispose();
   }
   @override
-  Widget build(BuildContext context) => Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('KidzShorts')), body: Column(children: [AspectRatio(aspectRatio: 16/9, child: YoutubePlayer(controller: controller, aspectRatio: 16/9)), Padding(padding: const EdgeInsets.all(16), child: Text(widget.video['title']?.toString() ?? '', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)))]));
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      title: const Text('KidzShorts'),
+    ),
+    body: !_homePlayerReady
+        ? const Center(child: CircularProgressIndicator())
+        : controller == null
+            ? const Center(
+                child: Text(
+                  'Unable to verify screen time. Please try again.',
+                  style: TextStyle(color: Colors.white),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : Column(
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: YoutubePlayer(
+                      controller: controller!,
+                      aspectRatio: 16 / 9,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      widget.video['title']?.toString() ?? '',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+  );
 }
 
 class _KidzBottomBar extends StatelessWidget {
@@ -5810,6 +6220,8 @@ class KidsFeedScreen extends StatefulWidget {
   final String language;
   final String? activeChildId;
   final String userId;
+  final int dailyLimitMinutes;
+  final bool noScreenTimeLimit;
 
   const KidsFeedScreen({
     super.key,
@@ -5817,6 +6229,8 @@ class KidsFeedScreen extends StatefulWidget {
     required this.language,
     this.activeChildId,
     required this.userId,
+    required this.dailyLimitMinutes,
+    required this.noScreenTimeLimit,
   });
 
   @override
@@ -5888,6 +6302,10 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
 
   bool _usageSaving = false;
+  bool _limitEnforcementInProgress = false;
+  bool _feedLimitCheckInProgress = false;
+  int _feedDailyLimitMinutes = 0;
+  int _feedUsedSeconds = 0;
 
   DocumentReference<Map<String, dynamic>> _usageDayRef() {
     final now = DateTime.now();
@@ -5928,7 +6346,8 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     final previous = _usageLastTick;
     _usageLastTick = now;
 
-    if (!isPlaying ||
+    if (_limitEnforcementInProgress ||
+        !isPlaying ||
         _subscribedRoute?.isCurrent != true ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
         previous == null) {
@@ -5956,8 +6375,15 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     _usagePendingSeconds += elapsed;
     _usageSessionSeconds += elapsed;
     _usageCurrentVideoSeconds += elapsed;
+    _feedUsedSeconds += elapsed;
     _usagePendingCategorySeconds[category] =
         (_usagePendingCategorySeconds[category] ?? 0) + elapsed;
+
+    if (_feedDailyLimitMinutes > 0 &&
+        _feedUsedSeconds >= _feedDailyLimitMinutes * 60) {
+      _enforceFeedDailyLimit();
+      return;
+    }
 
     if (_usageCurrentVideoSeconds >= 5 &&
         _usageCountedVideoIds.add(videoId)) {
@@ -6050,6 +6476,99 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
       _usageSaving = false;
     }
   }
+
+  Future<void> _enforceFeedDailyLimit() async {
+    if (_limitEnforcementInProgress || !mounted) return;
+
+    _limitEnforcementInProgress = true;
+    isPlaying = false;
+    player?.pauseVideo();
+    cancelControlsTimer();
+
+    try {
+      while (_usageSaving) {
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+
+      for (int attempt = 0; attempt < 3; attempt++) {
+        if (_usagePendingSeconds == 0 &&
+            _usagePendingCategorySeconds.isEmpty &&
+            _usagePendingWatchedVideoIds.isEmpty) {
+          break;
+        }
+
+        await _flushUsageData();
+
+        while (_usageSaving) {
+          await Future.delayed(const Duration(milliseconds: 100));
+        }
+
+        if (_usagePendingSeconds > 0 ||
+            _usagePendingCategorySeconds.isNotEmpty ||
+            _usagePendingWatchedVideoIds.isNotEmpty) {
+          await Future.delayed(const Duration(milliseconds: 300));
+        }
+      }
+
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Daily screen time limit reached'),
+          content: const Text(
+            "Today's screen time is over. Ask a parent to continue.",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ScreenTimeLimitScreen(
+            userId: widget.userId,
+            childId: widget.activeChildId,
+          ),
+        ),
+      );
+
+      if (!mounted) return;
+
+      final status = await checkChildDailyScreenTime(
+        userId: widget.userId,
+        childId: widget.activeChildId,
+        fallbackLimitMinutes: widget.dailyLimitMinutes,
+        fallbackUnlimited: widget.noScreenTimeLimit,
+      );
+
+      _feedDailyLimitMinutes =
+          status['limitMinutes'] ?? widget.dailyLimitMinutes;
+      _feedUsedSeconds = status['usedSeconds'] ?? _feedUsedSeconds;
+
+      if (_feedDailyLimitMinutes == 0 ||
+          _feedUsedSeconds < _feedDailyLimitMinutes * 60) {
+        _limitEnforcementInProgress = false;
+        if (player != null && mounted) {
+          player!.playVideo();
+          setState(() {
+            isPlaying = true;
+          });
+        }
+      }
+    } catch (error) {
+      debugPrint('Feed daily limit enforcement failed: $error');
+    }
+  }
+
   String get languageCode {
     const languageCodes = {
       'English': 'en',
@@ -6082,6 +6601,95 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     return languageCodes[widget.language] ?? 'en';
   }
 
+  Future<void> _initializeFeedWithDailyLimit() async {
+    if (_feedLimitCheckInProgress || !mounted) return;
+    _feedLimitCheckInProgress = true;
+
+    try {
+      if (widget.userId.isEmpty ||
+          widget.activeChildId == null ||
+          widget.activeChildId!.isEmpty) {
+        throw Exception('Child profile is unavailable.');
+      }
+
+      var status = await checkChildDailyScreenTime(
+        userId: widget.userId,
+        childId: widget.activeChildId,
+        fallbackLimitMinutes: widget.dailyLimitMinutes,
+        fallbackUnlimited: widget.noScreenTimeLimit,
+      );
+
+      _feedDailyLimitMinutes =
+          status['limitMinutes'] ?? widget.dailyLimitMinutes;
+      _feedUsedSeconds = status['usedSeconds'] ?? 0;
+
+      if (_feedDailyLimitMinutes > 0 &&
+          _feedUsedSeconds >= _feedDailyLimitMinutes * 60) {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Daily screen time limit reached'),
+            content: const Text(
+              "Today's screen time is over. Ask a parent to continue.",
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+
+        if (!mounted) return;
+
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ScreenTimeLimitScreen(
+              userId: widget.userId,
+              childId: widget.activeChildId,
+            ),
+          ),
+        );
+
+        if (!mounted) return;
+
+        status = await checkChildDailyScreenTime(
+          userId: widget.userId,
+          childId: widget.activeChildId,
+          fallbackLimitMinutes: widget.dailyLimitMinutes,
+          fallbackUnlimited: widget.noScreenTimeLimit,
+        );
+
+        _feedDailyLimitMinutes =
+            status['limitMinutes'] ?? widget.dailyLimitMinutes;
+        _feedUsedSeconds = status['usedSeconds'] ?? 0;
+
+        if (_feedDailyLimitMinutes > 0 &&
+            _feedUsedSeconds >= _feedDailyLimitMinutes * 60) {
+          return;
+        }
+      }
+
+      if (!mounted) return;
+
+      _startUsageTracking();
+      fetchVideos(selectedCategory);
+    } catch (error) {
+      debugPrint('Feed initial daily limit check failed: $error');
+      if (mounted) {
+        setState(() {
+          errorMessage = 'Unable to verify screen time. Ask a parent for help.';
+          isLoading = false;
+        });
+      }
+    } finally {
+      _feedLimitCheckInProgress = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -6108,8 +6716,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     }
 
     selectedCategory = availableCategories.first;
-    fetchVideos(selectedCategory);
-    _startUsageTracking();
+    _initializeFeedWithDailyLimit();
   }
 
   @override
@@ -6141,14 +6748,55 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     }
   }
 
-  // Resume only when the parent flow is fully closed and the feed is visible.
+  Future<void> _recheckFeedLimitBeforeResume({
+    required bool shouldResume,
+  }) async {
+    if (!mounted || _limitEnforcementInProgress ||
+        !shouldResume || _feedLimitCheckInProgress) {
+      return;
+    }
+
+    _feedLimitCheckInProgress = true;
+    try {
+      final status = await checkChildDailyScreenTime(
+        userId: widget.userId,
+        childId: widget.activeChildId,
+        fallbackLimitMinutes: widget.dailyLimitMinutes,
+        fallbackUnlimited: widget.noScreenTimeLimit,
+      );
+
+      if (!mounted) return;
+
+      _feedDailyLimitMinutes =
+          status['limitMinutes'] ?? widget.dailyLimitMinutes;
+      _feedUsedSeconds = status['usedSeconds'] ?? _feedUsedSeconds;
+
+      if (_feedDailyLimitMinutes > 0 &&
+          _feedUsedSeconds >= _feedDailyLimitMinutes * 60) {
+        _feedLimitCheckInProgress = false;
+        await _enforceFeedDailyLimit();
+        return;
+      }
+
+      if (_subscribedRoute?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          player != null) {
+        player!.playVideo();
+        setState(() => isPlaying = true);
+      }
+    } catch (error) {
+      debugPrint('Feed resume limit check failed: $error');
+    } finally {
+      _feedLimitCheckInProgress = false;
+    }
+  }
+
+  // Resume only after checking the latest saved daily limit.
   @override
   void didPopNext() {
-    if (_resumeAfterParentControls && mounted) {
-      player?.playVideo();
-      setState(() => isPlaying = true);
-    }
+    final shouldResume = _resumeAfterParentControls;
     _resumeAfterParentControls = false;
+    _recheckFeedLimitBeforeResume(shouldResume: shouldResume);
   }
 
   @override
@@ -6167,13 +6815,14 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     }
 
     if (state == AppLifecycleState.resumed) {
-      // Resume only if the feed was playing before the app went to background
-      // and no parent screen is currently covering it.
-      if (_resumeAfterAppBackground && _subscribedRoute?.isCurrent == true) {
-        player?.playVideo();
-        if (mounted) setState(() => isPlaying = true);
-      }
+      // Recheck daily limit before resuming after app background.
+      final shouldResume = _resumeAfterAppBackground &&
+          _subscribedRoute?.isCurrent == true;
       _resumeAfterAppBackground = false;
+
+      if (shouldResume) {
+        _recheckFeedLimitBeforeResume(shouldResume: true);
+      }
 
       _activateKidsModeProtection(showPermissionPrompt: false);
     }
@@ -6275,6 +6924,8 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   void togglePlayback() {
+    if (_limitEnforcementInProgress) return;
+
     final currentPlayer = player;
     if (currentPlayer == null) return;
 
@@ -6321,7 +6972,9 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
         }
       }
 
-      if (value.playerState == PlayerState.ended && !isReplaying) {
+      if (value.playerState == PlayerState.ended &&
+          !isReplaying &&
+          !_limitEnforcementInProgress) {
         replayCurrentVideo();
       }
     });
@@ -6394,6 +7047,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   Future<void> fetchVideos(String category) async {
+    if (_limitEnforcementInProgress) return;
     if (!mounted) return;
 
     _flushUsageData();
@@ -6487,7 +7141,8 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   Future<void> loadMoreVideos() async {
-    if (!mounted ||
+    if (_limitEnforcementInProgress ||
+        !mounted ||
         isLoadingMore ||
         !hasMoreVideos ||
         nextPageToken == null) {
@@ -6553,6 +7208,8 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   void replayCurrentVideo() {
+    if (_limitEnforcementInProgress) return;
+
     final currentPlayer = player;
 
     if (currentPlayer == null || !mounted) return;
@@ -6584,11 +7241,13 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
       Duration(milliseconds: 1300),
     ];
 
+    if (_limitEnforcementInProgress) return;
     targetPlayer.playVideo();
 
     for (final delay in retryDelays) {
       Future.delayed(delay, () {
-        if (!mounted ||
+        if (_limitEnforcementInProgress ||
+            !mounted ||
             !identical(player, targetPlayer) ||
             currentIndex < 0 ||
             currentIndex >= videos.length ||
@@ -6603,6 +7262,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   void changeVideo(int index) {
+    if (_limitEnforcementInProgress) return;
     if (!mounted || index < 0 || index >= videos.length) return;
     if (index == currentIndex) return;
 
