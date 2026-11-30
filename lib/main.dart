@@ -1765,7 +1765,12 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       currentPinController.clear();
       newPinController.clear();
       reenterPinController.clear();
-      if (mounted) showAppMessage(context, 'Parent PIN updated successfully.');
+      if (mounted) {
+        showAppMessage(context, 'Parent PIN updated successfully.');
+        if (_activeSubPageSetState != null) {
+          Navigator.pop(context);
+        }
+      }
     } catch (e) {
       debugPrint('UPDATE PIN ERROR: $e');
       if (mounted) showAppMessage(context, 'Unable to update PIN. Please try again.');
@@ -1893,6 +1898,8 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           ),
           (route) => false,
         );
+      } else if (_activeSubPageSetState != null) {
+        Navigator.pop(context);
       }
     } catch (e) {
       debugPrint('SAVE SETTINGS ERROR: $e');
@@ -2030,7 +2037,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
                   const Text('Welcome Back!', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 5),
-                  const Row(children: [Text('Parent', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)), SizedBox(width: 7), Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD34F), size: 23)]),
+                  Row(children: [Text((FirebaseAuth.instance.currentUser?.displayName?.trim().isNotEmpty ?? false) ? FirebaseAuth.instance.currentUser!.displayName!.trim() : 'Parent', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)), const SizedBox(width: 7), const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD34F), size: 23)]),
                   const SizedBox(height: 7),
                   Text("Your child's safe entertainment is our priority", maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
                 ]),
@@ -3182,11 +3189,12 @@ Widget buildAgeGroup() {
       body: SafeArea(
         child: Column(
           children: [
-            buildDashboardHeader(),
+
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(17, 19, 17, 25),
                 children: [
+                  buildDashboardHeader(),
                   if (widget.isInitialSetup) ...[
                     Container(
                       padding: const EdgeInsets.all(15),
