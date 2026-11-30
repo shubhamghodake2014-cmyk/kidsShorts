@@ -1,4 +1,4 @@
-﻿
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -5791,53 +5791,89 @@ class _ScreenTimeLimitScreenState extends State<ScreenTimeLimitScreen>
 
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.of(context).size;
+
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: const Color(0xFF101018),
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.lock_clock_rounded,
-                    color: Color(0xFFFFD45E),
-                    size: 76,
-                  ),
-                  const SizedBox(height: 28),
-                  const Text(
-                    "Today's Screen Time Limit Is Over",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/images/screen_time_pastel_background.png',
+              fit: BoxFit.cover,
+            ),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Image.asset(
+                          'assets/images/teddy.png',
+                          height: screenSize.height * 0.38,
+                          width: screenSize.width * 0.92,
+                          fit: BoxFit.contain,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          "Today's Screen Time Limit Is Over",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFF351477),
+                            fontSize: 27,
+                            fontWeight: FontWeight.w900,
+                            height: 1.15,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          "You have used your screen time for today. Let's take a little break!",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFF4B3973),
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 26),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 58,
+                          child: ElevatedButton(
+                            onPressed: _openParentControl,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF7043C7),
+                              foregroundColor: Colors.black,
+                              elevation: 5,
+                              shadowColor: const Color(0x667043C7),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                            ),
+                            child: const Text(
+                              'Parent Control',
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'You have used your screen time for today.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 36),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _openParentControl,
-                      child: const Text('Parent Control'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -5973,20 +6009,7 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
     await _flushHomeUsage();
 
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Daily screen time limit reached'),
-        content: const Text("Today's screen time is over. Ask a parent to continue."),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+
 
     if (!mounted) return;
     await Navigator.push(
@@ -6035,20 +6058,7 @@ class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with Widg
 
       if (limitMinutes > 0 && usedSeconds >= limitMinutes * 60) {
         if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text("Daily screen time limit reached"),
-            content: const Text("Today's screen time is over. Ask a parent to continue."),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
+
         if (!mounted) return;
         await Navigator.push(
           context,
@@ -6512,22 +6522,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
       if (!mounted) return;
 
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Daily screen time limit reached'),
-          content: const Text(
-            "Today's screen time is over. Ask a parent to continue.",
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
+
 
       if (!mounted) return;
 
@@ -6625,22 +6620,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
       if (_feedDailyLimitMinutes > 0 &&
           _feedUsedSeconds >= _feedDailyLimitMinutes * 60) {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Daily screen time limit reached'),
-            content: const Text(
-              "Today's screen time is over. Ask a parent to continue.",
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
+
 
         if (!mounted) return;
 
