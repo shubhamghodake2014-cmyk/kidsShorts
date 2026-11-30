@@ -145,6 +145,7 @@ class _StartupAccessibilityGateState extends State<StartupAccessibilityGate>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addObserver(this);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAccessibilityPermission(showPrompt: true);
@@ -545,6 +546,8 @@ class UserSettingsGate extends StatelessWidget {
           categories: List<String>.from(
             data?['categories'] ?? ['Rhymes', 'Education'],
           ),
+          activeChildId: data?['activeChildId']?.toString(),
+          userId: user.uid,
         );
       },
     );
@@ -1548,11 +1551,17 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const _ParentSubPage(
+        builder: (_) => _ParentSubPage(
           title: 'Usage Report',
           subtitle: 'Your child screen-time overview',
           icon: Icons.bar_chart_rounded,
-          child: _UsageReportContent(),
+          child: _UsageReportContent(
+            userId: FirebaseAuth.instance.currentUser?.uid ?? '',
+            children: children,
+            activeChildId: activeChildId,
+            dailyLimitMinutes: screenTime.round(),
+            noScreenTimeLimit: noScreenTimeLimit,
+          ),
         ),
       ),
     );
@@ -1645,6 +1654,33 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         birthDate = result['birthDate'] as DateTime?;
         avatarIndex = (result['avatarIndex'] as num?)?.toInt() ?? 0;
         childPhotoPath = result['childPhotoPath'] as String?;
+
+        final selectedProfile = children.firstWhere(
+          (item) => item['id']?.toString() == activeChildId,
+          orElse: () => <String, dynamic>{},
+        );
+
+        ageGroup = selectedProfile['ageGroup']?.toString() ?? ageGroup;
+        language = selectedProfile['language']?.toString() ?? language;
+        final profileMinutes = selectedProfile['screenTimeMinutes'];
+        if (profileMinutes is num) {
+          noScreenTimeLimit = profileMinutes == 0;
+          screenTime = profileMinutes == 0 ? 30 : profileMinutes.toDouble();
+        }
+
+        final profileCategories = selectedProfile['categories'];
+        if (profileCategories is List) {
+          final childCategories = profileCategories
+              .map((item) => item.toString())
+              .map((category) =>
+                  category == 'Education' ? 'Learning' : category)
+              .where((category) => categories.contains(category))
+              .toSet();
+
+            selectedCategories
+              ..clear()
+              ..addAll(childCategories);
+        }
       });
 
       await _saveChildProfileToCloud();
@@ -1797,6 +1833,10 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           'birthDate': Timestamp.fromDate(birthDate!),
           'avatarIndex': avatarIndex,
           'childPhotoPath': childPhotoPath,
+          'ageGroup': ageGroup,
+          'language': language,
+          'screenTimeMinutes': noScreenTimeLimit ? 0 : screenTime.toInt(),
+          'categories': selectedCategories.toList(),
         };
 
         if (profileIndex >= 0) {
@@ -1840,6 +1880,8 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
             builder: (_) => KidsHomeScreen(
               language: language,
               categories: selectedCategories.toList(),
+              activeChildId: savedActiveChildId,
+              userId: user.uid,
             ),
           ),
           (route) => false,
@@ -3175,6 +3217,8 @@ Widget buildAgeGroup() {
                               builder: (_) => KidsHomeScreen(
                                 language: language,
                                 categories: selectedCategories.toList(),
+                                activeChildId: activeChildId,
+                                userId: FirebaseAuth.instance.currentUser?.uid ?? '',
                               ),
                             ),
                           );
@@ -3426,27 +3470,560 @@ Column(
   }
 }
 
-class _UsageReportContent extends StatelessWidget {
-  const _UsageReportContent();
+class _UsageReportContent extends StatefulWidget {
+  final String userId;
+  final List<Map<String, dynamic>> children;
+  final String? activeChildId;
+  final int dailyLimitMinutes;
+  final bool noScreenTimeLimit;
+
+  const _UsageReportContent({
+    required this.userId,
+    required this.children,
+    required this.activeChildId,
+    required this.dailyLimitMinutes,
+    required this.noScreenTimeLimit,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return premiumCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          sectionHeading('Usage Report', 'Screen-time report will appear here', Icons.bar_chart_rounded),
-          const Text(
-            'Usage tracking is currently unchanged. Your existing screen-time settings remain available under App Settings.',
-            style: TextStyle(color: Colors.black54, height: 1.5),
-          ),
-        ],
-      ),
-    );
-  }
+  State<_UsageReportContent> createState() => _UsageReportContentState();
 }
 
-// ============================================================
+class _UsageReportContentState extends State<_UsageReportContent> {
+  late String? selectedChildId;
+  String selectedPeriod = 'Today';
+  bool _usageLoading = true;
+  String? _usageError;
+  int _usageLoadVersion = 0;
+  Map<String, dynamic> _usageSummary = {};
+
+
+  @override
+  void initState() {
+    super.initState();
+    selectedChildId = widget.activeChildId;
+    _loadUsageData();
+  }
+
+  Future<void> _loadUsageData() async {
+    final version = ++_usageLoadVersion;
+    final childId = selectedChildId ?? widget.activeChildId;
+    if (widget.userId.isEmpty || childId == null || childId.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _usageLoading = false;
+          _usageSummary = {};
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _usageLoading = true;
+      _usageError = null;
+    });
+
+    try {
+      final now = DateTime.now();
+      final days = selectedPeriod == 'Today' ? 1 : (selectedPeriod == '7 Days' ? 7 : 30);
+      final start = DateTime(now.year, now.month, now.day).subtract(Duration(days: days - 1));
+      final startKey = '${start.year.toString().padLeft(4, '0')}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
+
+      final snapshot = await parentSettingsRef(widget.userId)
+          .collection('usage')
+          .doc(childId)
+          .collection('days')
+          .where('date', isGreaterThanOrEqualTo: startKey)
+          .get();
+
+      int totalSeconds = 0;
+      int totalSessionSeconds = 0;
+      int sessionsCount = 0;
+      final watchedIds = <String>{};
+      final watchedVideos = <String, Map<String, dynamic>>{};
+      final categoryTotals = <String, int>{};
+      final dailySeconds = <String, int>{};
+
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        final date = data['date']?.toString() ?? document.id;
+        final seconds = (data['screenTimeSeconds'] as num?)?.toInt() ?? 0;
+        totalSeconds += seconds;
+        dailySeconds[date] = (dailySeconds[date] ?? 0) + seconds;
+        totalSessionSeconds += (data['totalSessionSeconds'] as num?)?.toInt() ?? 0;
+        sessionsCount += (data['sessionsCount'] as num?)?.toInt() ?? 0;
+
+        final ids = data['watchedVideoIds'];
+        if (ids is Iterable) watchedIds.addAll(ids.map((id) => id.toString()));
+
+        final savedVideos = data['watchedVideos'];
+        if (savedVideos is Iterable) {
+          for (final item in savedVideos) {
+            if (item is Map) {
+              final video = Map<String, dynamic>.from(item);
+              final id = video['videoId']?.toString() ?? '';
+              if (id.isNotEmpty) {
+                watchedVideos[id] = video;
+                watchedIds.add(id);
+              }
+            }
+          }
+        }
+
+        final categories = data['categorySeconds'];
+        if (categories is Map) {
+          categories.forEach((key, value) {
+            if (value is num) {
+              categoryTotals[key.toString()] = (categoryTotals[key.toString()] ?? 0) + value.toInt();
+            }
+          });
+        }
+      }
+
+      if (!mounted || version != _usageLoadVersion) return;
+      setState(() {
+        _usageSummary = {
+          'screenTimeSeconds': totalSeconds,
+          'watchedVideoCount': watchedIds.length,
+          'watchedVideos': watchedVideos.values.toList(),
+          'averageSessionSeconds': sessionsCount > 0 ? totalSessionSeconds ~/ sessionsCount : 0,
+          'categorySeconds': categoryTotals,
+          'dailySeconds': dailySeconds,
+          'sessionsCount': sessionsCount,
+        };
+        _usageLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || version != _usageLoadVersion) return;
+      setState(() {
+        _usageError = error.toString();
+        _usageLoading = false;
+      });
+    }
+  }
+
+  Map<String, dynamic>? get selectedChild {
+    for (final child in widget.children) {
+      if (child['id']?.toString() == selectedChildId) return child;
+    }
+    return widget.children.isNotEmpty ? widget.children.first : null;
+  }
+
+  String get limitLabel {
+    final child = selectedChild;
+    final childMinutes = (child?['screenTimeMinutes'] as num?)?.toInt();
+    if (childMinutes != null) {
+      if (childMinutes == 0) return 'No limit';
+      final hours = childMinutes ~/ 60;
+      final remaining = childMinutes % 60;
+      if (hours > 0) return remaining == 0 ? '${hours}h' : '${hours}h ${remaining}m';
+      return '$childMinutes min';
+    }
+    if (widget.noScreenTimeLimit) return 'No limit';
+    final minutes = widget.dailyLimitMinutes;
+    final hours = minutes ~/ 60;
+    final remaining = minutes % 60;
+    if (hours > 0) return remaining == 0 ? '${hours}h' : '${hours}h ${remaining}m';
+    return '$minutes min';
+  }
+
+  String formatUsageDuration(int seconds) {
+    if (seconds <= 0) return '0 min';
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    if (hours > 0) return minutes > 0 ? '${hours}h ${minutes}m' : '${hours}h';
+    if (minutes > 0) return '${minutes}m';
+    return '${seconds}s';
+  }
+
+  List<String> get reportCategories {
+    final raw = selectedChild?['categories'];
+    if (raw is List) return raw.map((item) => item.toString()).toList();
+    return [];
+  }
+
+  Widget categoryUsageRow(String category) {
+    final categoryData = _usageSummary['categorySeconds'];
+    final safeCategoryKey = category.replaceAll('.', '_');
+    final seconds = categoryData is Map
+        ? ((categoryData[category] ?? categoryData[safeCategoryKey]) as num?)?.toInt() ?? 0
+        : 0;
+    final colors = [
+      const Color(0xFF8B5CC7),
+      const Color(0xFFE58A45),
+      const Color(0xFF35A991),
+      const Color(0xFFE16C9A),
+    ];
+    final color = colors[reportCategories.indexOf(category) % colors.length];
+    final value = _usageLoading
+        ? 'Loading...'
+        : (_usageError != null
+            ? 'Unavailable'
+            : (seconds > 0 ? formatUsageDuration(seconds) : 'No data'));
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        Icon(Icons.category_rounded, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(category, style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF49336A),
+          )),
+        ),
+        Text(value, style: const TextStyle(color: Colors.black45, fontSize: 11)),
+      ]),
+    );
+  }
+
+  Widget sectionTitle(String title, IconData icon, Color color) {
+    return Row(children: [
+      Icon(icon, color: color, size: 22),
+      const SizedBox(width: 8),
+      Expanded(child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF351477)))),
+    ]);
+  }
+
+  Widget statCard(String title, String value, String subtitle, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.09), blurRadius: 12, offset: const Offset(0, 5))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(radius: 19, backgroundColor: color.withValues(alpha: 0.13), child: Icon(icon, color: color)),
+        const SizedBox(height: 12),
+        Text(title, style: const TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 5),
+        Text(value, style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 4),
+        Text(subtitle, style: const TextStyle(color: Colors.black45, fontSize: 11)),
+      ]),
+    );
+  }
+
+  Widget emptyMessage(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 17),
+      decoration: BoxDecoration(color: const Color(0xFFF7F3FF), borderRadius: BorderRadius.circular(16)),
+      child: Column(children: [
+        const Icon(Icons.insights_rounded, color: Color(0xFF9875D6), size: 30),
+        const SizedBox(height: 8),
+        Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF705A91), fontWeight: FontWeight.w700, fontSize: 12)),
+      ]),
+    );
+  }
+
+  Widget watchedVideosSection() {
+    final videos = (_usageSummary['watchedVideos'] as List?) ?? [];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      sectionTitle('Watched Videos', Icons.play_circle_rounded, const Color(0xFF8E48C7)),
+      const SizedBox(height: 10),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
+        child: _usageLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _usageError != null
+                ? emptyMessage('Watched videos unavailable.')
+                : videos.isEmpty
+                    ? emptyMessage('No videos watched yet.')
+                    : Column(children: videos.whereType<Map>().map((item) {
+                        final thumbnail = item['thumbnail']?.toString() ?? '';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(color: const Color(0xFFF8F4FF), borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: thumbnail.isNotEmpty
+                                  ? Image.network(thumbnail, width: 86, height: 62, fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)))
+                                  : Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(item['title']?.toString().isNotEmpty == true ? item['title'].toString() : 'Untitled video',
+                                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Color(0xFF43236E), fontWeight: FontWeight.w800, fontSize: 12)),
+                              const SizedBox(height: 5),
+                              Text(item['category']?.toString() ?? '', style: const TextStyle(color: Color(0xFF8B68B5), fontSize: 11)),
+                            ])),
+                          ]),
+                        );
+                      }).toList()),
+      ),
+    ]);
+  }
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 600;
+      final cardWidth = wide ? (constraints.maxWidth - 14) / 2 : constraints.maxWidth;
+      final usageSeconds = (_usageSummary['screenTimeSeconds'] as num?)?.toInt() ?? 0;
+      final watchedCount = (_usageSummary['watchedVideoCount'] as num?)?.toInt() ?? 0;
+      final averageSeconds = (_usageSummary['averageSessionSeconds'] as num?)?.toInt() ?? 0;
+      final sessionsCount = (_usageSummary['sessionsCount'] as num?)?.toInt() ?? 0;
+      final hasUsage = usageSeconds > 0 || watchedCount > 0 || sessionsCount > 0;
+      final noDataLabel = _usageError != null ? 'Unavailable' : (_usageLoading ? 'Loading...' : 'No data yet');
+      final screenTimeLabel = _usageLoading ? 'Loading...' : (_usageError != null ? 'Unavailable' : (hasUsage ? formatUsageDuration(usageSeconds) : 'No data yet'));
+      final videosLabel = _usageLoading ? 'Loading...' : (_usageError != null ? 'Unavailable' : (hasUsage ? watchedCount.toString() : 'No data yet'));
+      final averageLabel = _usageLoading ? 'Loading...' : (_usageError != null ? 'Unavailable' : (sessionsCount > 0 ? formatUsageDuration(averageSeconds) : 'No data yet'));
+
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF6D35C5), Color(0xFF9B59D0), Color(0xFFCB75D9)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [BoxShadow(color: const Color(0xFF7542B5).withValues(alpha: 0.22), blurRadius: 14, offset: const Offset(0, 6))],
+          ),
+          child: Column(children: [
+            const Text('🌈', style: TextStyle(fontSize: 30)),
+            const Text('Little Star Usage Report', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 6),
+            Text('Let’s see how your little one learns and grows!', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12)),
+            const SizedBox(height: 13),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.19), borderRadius: BorderRadius.circular(20)),
+              child: Text(selectedChild?['childName']?.toString() ?? 'Child Profile', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 18),
+        sectionTitle('Choose Child', Icons.child_care_rounded, const Color(0xFF8E48C7)),
+        const SizedBox(height: 10),
+        if (widget.children.isEmpty)
+          emptyMessage('No child profile found. Add a child profile to view reports.')
+        else
+          Row(
+            children: widget.children.map((child) {
+              final id = child['id']?.toString() ?? '';
+              final selected = id == (selectedChildId ?? widget.activeChildId);
+              final name = child['childName']?.toString() ?? 'Child';
+              final photoPath = child['childPhotoPath']?.toString();
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => selectedChildId = id);
+                      _loadUsageData();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      height: 154,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: selected
+                              ? const [Color(0xFFFDFBFF), Color(0xFFE4D2FF)]
+                              : const [Color(0xFFFFFFFF), Color(0xFFF0E7FF)],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: selected
+                              ? const Color(0xFF8951D4)
+                              : const Color(0xFFD9C6F4),
+                          width: selected ? 2.2 : 1.2,
+                        ),
+                        boxShadow: selected
+                            ? [
+                                BoxShadow(
+                                  color: const Color(0xFF8951D4).withValues(alpha: 0.20),
+                                  blurRadius: 14,
+                                  spreadRadius: 1,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : [],
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 76,
+                                height: 76,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(0xFFE9D9FF),
+                                  border: Border.all(
+                                    color: selected
+                                        ? const Color(0xFF8951D4)
+                                        : const Color(0xFFCDB5EF),
+                                    width: 2,
+                                  ),
+                                ),
+                                child: ClipOval(
+                                  child: photoPath != null &&
+                                          photoPath.isNotEmpty &&
+                                          File(photoPath).existsSync()
+                                      ? Image.file(
+                                          File(photoPath),
+                                          fit: BoxFit.cover,
+                                          width: 76,
+                                          height: 76,
+                                        )
+                                      : const Icon(
+                                          Icons.face_rounded,
+                                          color: Color(0xFF7542B5),
+                                          size: 48,
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF4A267E),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (selected)
+                            Positioned(
+                              top: 2,
+                              right: 2,
+                              child: Container(
+                                width: 25,
+                                height: 25,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF8951D4),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  color: Colors.white,
+                                  size: 17,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        const SizedBox(height: 19),
+        sectionTitle('Usage Overview', Icons.query_stats_rounded, const Color(0xFF5D54C7)),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(16)),
+          child: Row(children: ['Today', '7 Days', '30 Days'].map((period) {
+            final selected = selectedPeriod == period;
+            return Expanded(child: GestureDetector(
+              onTap: () { setState(() => selectedPeriod = period); _loadUsageData(); },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                decoration: BoxDecoration(color: selected ? const Color(0xFF7542B5) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+                child: Text(period, textAlign: TextAlign.center, style: TextStyle(color: selected ? Colors.white : const Color(0xFF654C86), fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+            ));
+          }).toList()),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 14, runSpacing: 14, children: [
+          SizedBox(width: cardWidth, child: statCard('Screen Time', screenTimeLabel, _usageError ?? 'Actual watch time', Icons.timer_rounded, const Color(0xFF7352CC))),
+          SizedBox(width: cardWidth, child: statCard('Daily Limit', limitLabel, limitLabel == 'No limit' ? 'Screen-time limit is off' : 'Child-specific daily setting', Icons.flag_rounded, const Color(0xFF16A58A))),
+          SizedBox(width: cardWidth, child: statCard('Videos Watched', videosLabel, 'Unique videos watched', Icons.ondemand_video_rounded, const Color(0xFFEA8A35))),
+          SizedBox(width: cardWidth, child: statCard('Average Session', averageLabel, 'Average completed session', Icons.hourglass_bottom_rounded, const Color(0xFFE16C9A))),
+        ]),
+        const SizedBox(height: 20),
+        sectionTitle('Weekly Screen Time', Icons.bar_chart_rounded, const Color(0xFF6C4BC2)),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5D9F7))),
+          child: Column(children: [
+            Builder(builder: (context) {
+              final daily = _usageSummary['dailySeconds'] as Map<String, int>? ?? {};
+              final today = DateTime.now();
+              final entries = List.generate(7, (index) {
+                final date = DateTime(today.year, today.month, today.day).subtract(Duration(days: 6 - index));
+                final key = '--';
+                return MapEntry(date, daily[key] ?? 0);
+              });
+              final maxSeconds = entries.fold<int>(0, (maxValue, entry) => entry.value > maxValue ? entry.value : maxValue);
+              final hasWeeklyData = maxSeconds > 0;
+              return Column(children: [
+                Text(hasWeeklyData ? 'Actual screen time for the last 7 days' : (_usageLoading ? 'Loading weekly activity...' : 'No weekly usage data yet'), textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF725B91), fontSize: 12, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 16),
+                SizedBox(height: 105, child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.spaceAround, children: entries.map((entry) {
+                  final barHeight = maxSeconds == 0 ? 4.0 : (entry.value / maxSeconds * 78).clamp(4.0, 78.0).toDouble();
+                  final day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][entry.key.weekday - 1];
+                  return Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    Text(entry.value > 0 ? formatUsageDuration(entry.value) : '', style: const TextStyle(color: Color(0xFF725B91), fontSize: 8)),
+                    const SizedBox(height: 3),
+                    Container(width: wide ? 32 : 25, height: barHeight, decoration: BoxDecoration(color: entry.value > 0 ? const Color(0xFF8B5CC7) : const Color(0xFFE7DDF5), borderRadius: BorderRadius.circular(8))),
+                    const SizedBox(height: 7),
+                    Text(day, style: const TextStyle(color: Colors.black54, fontSize: 10)),
+                  ]);
+                }).toList())),
+                if (!hasWeeklyData && !_usageLoading && _usageError != null) emptyMessage('Weekly usage unavailable.'),
+              ]);
+            }),
+          ]),
+        ),
+        const SizedBox(height: 20),
+        sectionTitle('Category-wise Usage', Icons.category_rounded, const Color(0xFFDF8A38)),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(children: [
+            if (reportCategories.isEmpty)
+              emptyMessage('No categories selected for this child.')
+            else
+              for (final category in reportCategories)
+                categoryUsageRow(category),
+          ]),
+        ),
+        const SizedBox(height: 20),
+        watchedVideosSection(),
+        const SizedBox(height: 20),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(17),
+          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFFF2C8), Color(0xFFFFE3B0)]), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFFFD77A))),
+          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.lightbulb_rounded, color: Color(0xFFE49A24), size: 25),
+              SizedBox(width: 8),
+              Text('Parent Tips', style: TextStyle(color: Color(0xFF79501D), fontWeight: FontWeight.w900, fontSize: 17)),
+            ]),
+            SizedBox(height: 9),
+            Text('• Enjoy learning videos together with your child.\n• Encourage breaks between screen sessions.\n• Balance screen time with play, stories and outdoor activities.', style: TextStyle(color: Color(0xFF795D35), height: 1.6, fontSize: 12)),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        const Center(child: Text('Made with 💜 for little learners', style: TextStyle(color: Color(0xFF765A9D), fontWeight: FontWeight.w800, fontSize: 12))),
+      ]);
+    });
+  }
+}
 // CHILD PROFILE
 // ============================================================
 
@@ -3552,6 +4129,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     if (profileId == null) return;
 
     final profile = <String, dynamic>{
+      ...profileList.firstWhere((item) => item['id']?.toString() == profileId, orElse: () => <String, dynamic>{}),
       'id': profileId,
       'childName': nameController.text.trim(),
       'birthDate': birthDate,
@@ -3744,6 +4322,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
 
     final profileId = selectedProfileId ?? 'child_1';
     final profile = <String, dynamic>{
+      ...profileList.firstWhere((item) => item['id']?.toString() == profileId, orElse: () => <String, dynamic>{}),
       'id': profileId,
       'childName': nameController.text.trim(),
       'birthDate': birthDate,
@@ -4550,7 +5129,16 @@ class _ProfileRainbowPainter extends CustomPainter {
 class KidsHomeScreen extends StatefulWidget {
   final String language;
   final List<String> categories;
-  const KidsHomeScreen({super.key, required this.language, required this.categories});
+  final String? activeChildId;
+  final String userId;
+
+  const KidsHomeScreen({
+    super.key,
+    required this.language,
+    required this.categories,
+    this.activeChildId,
+    required this.userId,
+  });
 
   @override
   State<KidsHomeScreen> createState() => _KidsHomeScreenState();
@@ -4815,7 +5403,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                 final thumb = video['thumbnail']?.toString() ?? '';
                 final title = video['title']?.toString() ?? 'Kids video';
                 return Padding(padding: const EdgeInsets.only(bottom: 20), child: InkWell(
-                  borderRadius: BorderRadius.circular(17), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HomeVideoPlayerScreen(video: video))),
+                  borderRadius: BorderRadius.circular(17), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HomeVideoPlayerScreen(video: video, childId: widget.activeChildId, userId: widget.userId, category: selected))),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ClipRRect(borderRadius: BorderRadius.circular(17), child: AspectRatio(aspectRatio: 16/9, child: Stack(fit: StackFit.expand, children: [
                       thumb.isNotEmpty ? Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFF34313D), child: const Icon(Icons.video_library_rounded, color: Colors.white54, size: 45))) : Container(color: const Color(0xFF34313D)),
@@ -4833,7 +5421,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
         ),
       ]),
       bottomNavigationBar: _KidzBottomBar(selectedIndex: 0, onHome: () {}, onShorts: () async {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories)));
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories, activeChildId: widget.activeChildId, userId: widget.userId)));
         if (mounted) loadHomeVideos(selected);
       }),
     );
@@ -4842,21 +5430,141 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
 
 class HomeVideoPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> video;
-  const HomeVideoPlayerScreen({super.key, required this.video});
+  final String? childId;
+  final String userId;
+  final String category;
+  const HomeVideoPlayerScreen({super.key, required this.video, required this.childId, required this.userId, required this.category});
   @override
   State<HomeVideoPlayerScreen> createState() => _HomeVideoPlayerScreenState();
 }
 
-class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> {
+class _HomeVideoPlayerScreenState extends State<HomeVideoPlayerScreen> with WidgetsBindingObserver {
   late final YoutubePlayerController controller;
+
+
+  DocumentReference<Map<String, dynamic>> _homeUsageDayRef() {
+    final now = DateTime.now();
+    final dateKey = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return parentSettingsRef(widget.userId)
+        .collection('usage')
+        .doc(widget.childId)
+        .collection('days')
+        .doc(dateKey);
+  }
+
+  Future<void> _flushHomeUsage({bool closeSession = false}) async {
+    if (widget.childId == null || _homeUsageSaving) return;
+    final seconds = _homeUsagePendingSeconds;
+    final videoSeconds = _homeUsageVideoSeconds;
+    final sessionSeconds = closeSession ? _homeUsageSessionSeconds : 0;
+    final countVideo = !_homeUsageVideoCounted && videoSeconds >= 5;
+    if (seconds == 0 && sessionSeconds == 0 && !countVideo) return;
+    _homeUsageSaving = true;
+    _homeUsagePendingSeconds = 0;
+    if (closeSession) _homeUsageSessionSeconds = 0;
+    if (countVideo) _homeUsageVideoCounted = true;
+    try {
+      final categoryKey = widget.category.replaceAll('.', '_');
+      await _homeUsageDayRef().set({
+        'date': DateTime.now().toIso8601String().substring(0, 10),
+        'childId': widget.childId,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (seconds > 0) 'screenTimeSeconds': FieldValue.increment(seconds),
+        if (seconds > 0) 'categorySeconds': {categoryKey: FieldValue.increment(seconds)},
+        if (countVideo) 'watchedVideoIds': FieldValue.arrayUnion([widget.video['videoId'].toString()]),
+        if (countVideo)
+          'watchedVideos': FieldValue.arrayUnion([{
+            'videoId': widget.video['videoId'].toString(),
+            'title': widget.video['title']?.toString() ?? '',
+            'thumbnail': widget.video['thumbnail']?.toString() ?? '',
+            'category': widget.category,
+          }]),
+        if (sessionSeconds > 0) ...{
+          'totalSessionSeconds': FieldValue.increment(sessionSeconds),
+          'sessionsCount': FieldValue.increment(1),
+        },
+      }, SetOptions(merge: true));
+    } catch (error) {
+      _homeUsagePendingSeconds += seconds;
+      if (closeSession) _homeUsageSessionSeconds += sessionSeconds;
+      if (countVideo) _homeUsageVideoCounted = false;
+      debugPrint('Home usage save failed: $error');
+    } finally {
+      _homeUsageSaving = false;
+    }
+  }
+  void _startHomeUsageTimer() {
+    if (_homeUsageTickTimer?.isActive == true) return;
+    _homeUsageLastTick = DateTime.now();
+    _homeUsageTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final now = DateTime.now();
+      final previous = _homeUsageLastTick;
+      _homeUsageLastTick = now;
+      if (!_homeUsageIsPlaying ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          previous == null) return;
+      final elapsed = now.difference(previous).inSeconds;
+      if (elapsed > 0 && elapsed <= 3) {
+        _homeUsagePendingSeconds += elapsed;
+        _homeUsageSessionSeconds += elapsed;
+        _homeUsageVideoSeconds += elapsed;
+        if (_homeUsagePendingSeconds >= 15) {
+          _flushHomeUsage();
+        }
+      }
+    });
+  }
+
+  void _stopHomeUsageTimer() {
+    _homeUsageTickTimer?.cancel();
+    _homeUsageTickTimer = null;
+    _homeUsageLastTick = null;
+  }
+  StreamSubscription? _homePlayerSubscription;
+  Timer? _homeUsageTickTimer;
+  DateTime? _homeUsageLastTick;
+  int _homeUsagePendingSeconds = 0;
+  bool _homeUsageIsPlaying = false;
+  int _homeUsageSessionSeconds = 0;
+  int _homeUsageVideoSeconds = 0;
+  bool _homeUsageSaving = false;
+  bool _homeUsageVideoCounted = false;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final id = widget.video['videoId'].toString();
     controller = YoutubePlayerController.fromVideoId(videoId: id, autoPlay: true, params: const YoutubePlayerParams(showControls: true, showFullscreenButton: false));
+    _homePlayerSubscription = controller.stream.listen((value) {
+      if (value.playerState == PlayerState.playing) {
+        _homeUsageIsPlaying = true;
+        _startHomeUsageTimer();
+      } else if (value.playerState == PlayerState.paused ||
+          value.playerState == PlayerState.ended) {
+        _homeUsageIsPlaying = false;
+        _stopHomeUsageTimer();
+      _flushHomeUsage();
+      }
+    });
   }
   @override
-  void dispose() { controller.close(); super.dispose(); }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _homeUsageIsPlaying = false;
+      _stopHomeUsageTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _homeUsageIsPlaying = false;
+    _stopHomeUsageTimer();
+    _flushHomeUsage(closeSession: true);
+    WidgetsBinding.instance.removeObserver(this);
+    _homePlayerSubscription?.cancel();
+    controller.close();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) => Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('KidzShorts')), body: Column(children: [AspectRatio(aspectRatio: 16/9, child: YoutubePlayer(controller: controller, aspectRatio: 16/9)), Padding(padding: const EdgeInsets.all(16), child: Text(widget.video['title']?.toString() ?? '', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)))]));
 }
@@ -4911,11 +5619,15 @@ class _ShortActionButton extends StatelessWidget {
 class KidsFeedScreen extends StatefulWidget {
   final List<String> categories;
   final String language;
+  final String? activeChildId;
+  final String userId;
 
   const KidsFeedScreen({
     super.key,
     required this.categories,
     required this.language,
+    this.activeChildId,
+    required this.userId,
   });
 
   @override
@@ -4969,6 +5681,186 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
   final Set<String> loadedVideoIds = {};
 
+  Timer? _usageTickTimer;
+  Timer? _usageSaveTimer;
+  DateTime? _usageLastTick;
+  int _usagePendingSeconds = 0;
+  int _usageCurrentVideoSeconds = 0;
+  int _usageSessionSeconds = 0;
+  String? _usageCurrentVideoId;
+  String? _usageCurrentVideoTitle;
+  String? _usageCurrentCategory;
+  bool _usageSessionClosed = false;
+  final Set<String> _usageCountedVideoIds = {};
+  final Set<String> _usagePendingWatchedVideoIds = {};
+  final Map<String, Map<String, dynamic>> _usagePendingWatchedVideos = {};
+  final Map<String, int> _usagePendingCategorySeconds = {};
+
+
+
+  bool _usageSaving = false;
+
+  DocumentReference<Map<String, dynamic>> _usageDayRef() {
+    final now = DateTime.now();
+    final dateKey =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    return parentSettingsRef(widget.userId)
+        .collection('usage')
+        .doc(widget.activeChildId)
+        .collection('days')
+        .doc(dateKey);
+  }
+
+  void _startUsageTracking() {
+    if (widget.userId.isEmpty ||
+        widget.activeChildId == null ||
+        widget.activeChildId!.isEmpty) {
+      return;
+    }
+
+    _usageLastTick = DateTime.now();
+    _usageTickTimer?.cancel();
+    _usageSaveTimer?.cancel();
+
+    _usageTickTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _recordUsageTick(),
+    );
+
+    _usageSaveTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _flushUsageData(),
+    );
+  }
+
+  void _recordUsageTick() {
+    final now = DateTime.now();
+    final previous = _usageLastTick;
+    _usageLastTick = now;
+
+    if (!isPlaying ||
+        _subscribedRoute?.isCurrent != true ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        previous == null) {
+      return;
+    }
+
+    final elapsed = now.difference(previous).inSeconds;
+    if (elapsed <= 0 || elapsed > 3 || videos.isEmpty ||
+        currentIndex < 0 || currentIndex >= videos.length) {
+      return;
+    }
+
+    final video = videos[currentIndex];
+    final videoId = video['videoId']?.toString() ?? '';
+    if (videoId.isEmpty) return;
+
+    final category = selectedCategory;
+    if (_usageCurrentVideoId != videoId) {
+      _usageCurrentVideoId = videoId;
+      _usageCurrentVideoTitle = video['title']?.toString() ?? '';
+      _usageCurrentCategory = category;
+      _usageCurrentVideoSeconds = 0;
+    }
+
+    _usagePendingSeconds += elapsed;
+    _usageSessionSeconds += elapsed;
+    _usageCurrentVideoSeconds += elapsed;
+    _usagePendingCategorySeconds[category] =
+        (_usagePendingCategorySeconds[category] ?? 0) + elapsed;
+
+    if (_usageCurrentVideoSeconds >= 5 &&
+        _usageCountedVideoIds.add(videoId)) {
+      _usagePendingWatchedVideoIds.add(videoId);
+      _usagePendingWatchedVideos[videoId] = {
+        'videoId': videoId,
+        'title': _usageCurrentVideoTitle ?? '',
+        'thumbnail': video['thumbnail']?.toString() ?? '',
+        'category': _usageCurrentCategory ?? category,
+      };
+    }
+  }
+
+  Future<void> _flushUsageData({bool closeSession = false}) async {
+    if (_usageSaving ||
+        widget.userId.isEmpty ||
+        widget.activeChildId == null ||
+        widget.activeChildId!.isEmpty ||
+        (closeSession && _usageSessionClosed)) {
+      return;
+    }
+
+    final seconds = _usagePendingSeconds;
+    final categorySeconds =
+        Map<String, int>.from(_usagePendingCategorySeconds);
+    final watchedIds = Set<String>.from(_usagePendingWatchedVideoIds);
+    final watchedVideos = Map<String, Map<String, dynamic>>.from(_usagePendingWatchedVideos);
+    final sessionSeconds = closeSession ? _usageSessionSeconds : 0;
+
+    if (seconds == 0 &&
+        categorySeconds.isEmpty &&
+        watchedIds.isEmpty &&
+        sessionSeconds == 0) {
+      if (closeSession) {
+        _usageSessionClosed = true;
+        _usageSessionSeconds = 0;
+      }
+      return;
+    }
+
+    _usageSaving = true;
+    _usagePendingSeconds = 0;
+    _usagePendingCategorySeconds.clear();
+    _usagePendingWatchedVideoIds.clear();
+    _usagePendingWatchedVideos.clear();
+
+    try {
+      final ref = _usageDayRef();
+      final categoryUpdates = <String, dynamic>{};
+
+      categorySeconds.forEach((key, value) {
+        if (value > 0) {
+          final safeKey = key.replaceAll('.', '_');
+          categoryUpdates[safeKey] = FieldValue.increment(value);
+        }
+      });
+
+      await ref.set({
+        'date': DateTime.now().toIso8601String().substring(0, 10),
+        'childId': widget.activeChildId,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (seconds > 0)
+          'screenTimeSeconds': FieldValue.increment(seconds),
+        if (watchedIds.isNotEmpty)
+          'watchedVideoIds': FieldValue.arrayUnion(watchedIds.toList()),
+        if (watchedVideos.isNotEmpty)
+          'watchedVideos': FieldValue.arrayUnion(watchedVideos.values.toList()),
+        if (categoryUpdates.isNotEmpty)
+          'categorySeconds': categoryUpdates,
+        if (sessionSeconds > 0) ...{
+          'totalSessionSeconds': FieldValue.increment(sessionSeconds),
+          'sessionsCount': FieldValue.increment(1),
+        },
+      }, SetOptions(merge: true));
+
+      if (closeSession) {
+        _usageSessionSeconds = 0;
+        _usageSessionClosed = true;
+      }
+    } catch (error) {
+      _usagePendingSeconds += seconds;
+      categorySeconds.forEach((key, value) {
+        _usagePendingCategorySeconds[key] =
+            (_usagePendingCategorySeconds[key] ?? 0) + value;
+      });
+      _usagePendingWatchedVideoIds.addAll(watchedIds);
+      _usagePendingWatchedVideos.addAll(watchedVideos);
+      debugPrint('Usage tracking save failed: $error');
+    } finally {
+      _usageSaving = false;
+    }
+  }
   String get languageCode {
     const languageCodes = {
       'English': 'en',
@@ -5028,6 +5920,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
     selectedCategory = availableCategories.first;
     fetchVideos(selectedCategory);
+    _startUsageTracking();
   }
 
   @override
@@ -5049,6 +5942,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   @override
   void didPushNext() {
     _resumeAfterParentControls = isPlaying;
+    _flushUsageData();
     pauseAllPlayers();
     if (mounted) {
       setState(() {
@@ -5075,6 +5969,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       _resumeAfterAppBackground = isPlaying;
+      _flushUsageData();
       pauseAllPlayers();
       if (mounted && isPlaying) {
         setState(() => isPlaying = false);
@@ -5312,6 +6207,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   Future<void> fetchVideos(String category) async {
     if (!mounted) return;
 
+    _flushUsageData();
     final currentRequest = ++requestVersion;
 
     closePlayers();
@@ -5523,6 +6419,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
     final videoId = videos[index]['videoId'].toString();
 
+    _flushUsageData();
     cancelControlsTimer();
 
     setState(() {
@@ -5596,6 +6493,9 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     _subscribedRoute = null;
     requestVersion++;
 
+    _usageTickTimer?.cancel();
+    _usageSaveTimer?.cancel();
+    _flushUsageData(closeSession: true);
     closePlayers();
     pageController.dispose();
 
