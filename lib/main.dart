@@ -3500,6 +3500,8 @@ class _UsageReportContentState extends State<_UsageReportContent> {
   String? _usageError;
   int _usageLoadVersion = 0;
   Map<String, dynamic> _usageSummary = {};
+  bool _showAllWatchedVideos = false;
+  int _watchedVideosPage = 0;
 
 
   @override
@@ -3740,7 +3742,19 @@ class _UsageReportContentState extends State<_UsageReportContent> {
   }
 
   Widget watchedVideosSection() {
-    final videos = (_usageSummary['watchedVideos'] as List?) ?? [];
+    final videos = ((_usageSummary['watchedVideos'] as List?) ?? [])
+        .whereType<Map>()
+        .toList();
+    final totalPages = (videos.length / 5).ceil();
+    final safePage = totalPages == 0
+        ? 0
+        : _watchedVideosPage.clamp(0, totalPages - 1);
+    final startIndex = _showAllWatchedVideos ? safePage * 5 : 0;
+    final visibleVideos = videos
+        .skip(startIndex)
+        .take(_showAllWatchedVideos ? 5 : 2)
+        .toList();
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       sectionTitle('Watched Videos', Icons.play_circle_rounded, const Color(0xFF8E48C7)),
       const SizedBox(height: 10),
@@ -3754,31 +3768,63 @@ class _UsageReportContentState extends State<_UsageReportContent> {
                 ? emptyMessage('Watched videos unavailable.')
                 : videos.isEmpty
                     ? emptyMessage('No videos watched yet.')
-                    : Column(children: videos.whereType<Map>().map((item) {
-                        final thumbnail = item['thumbnail']?.toString() ?? '';
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(color: const Color(0xFFF8F4FF), borderRadius: BorderRadius.circular(14)),
-                          child: Row(children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: thumbnail.isNotEmpty
-                                  ? Image.network(thumbnail, width: 86, height: 62, fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)))
-                                  : Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)),
-                            ),
-                            const SizedBox(width: 11),
-                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(item['title']?.toString().isNotEmpty == true ? item['title'].toString() : 'Untitled video',
-                                  maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Color(0xFF43236E), fontWeight: FontWeight.w800, fontSize: 12)),
-                              const SizedBox(height: 5),
-                              Text(item['category']?.toString() ?? '', style: const TextStyle(color: Color(0xFF8B68B5), fontSize: 11)),
-                            ])),
-                          ]),
-                        );
-                      }).toList()),
+                    : Column(children: [
+                        for (final item in visibleVideos)
+                          Builder(builder: (context) {
+                            final thumbnail = item['thumbnail']?.toString() ?? '';
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(color: const Color(0xFFF8F4FF), borderRadius: BorderRadius.circular(14)),
+                              child: Row(children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: thumbnail.isNotEmpty
+                                      ? Image.network(thumbnail, width: 86, height: 62, fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)))
+                                      : Container(width: 86, height: 62, color: const Color(0xFFE9DDF8), child: const Icon(Icons.video_library_rounded)),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(item['title']?.toString().isNotEmpty == true ? item['title'].toString() : 'Untitled video',
+                                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: Color(0xFF43236E), fontWeight: FontWeight.w800, fontSize: 12)),
+                                  const SizedBox(height: 5),
+                                  Text(item['category']?.toString() ?? '', style: const TextStyle(color: Color(0xFF8B68B5), fontSize: 11)),
+                                ])),
+                              ]),
+                            );
+                          }),
+                        if (!_showAllWatchedVideos && videos.length > 2)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _showAllWatchedVideos = true;
+                              _watchedVideosPage = 0;
+                            }),
+                            child: const Text('View All'),
+                          ),
+                        if (_showAllWatchedVideos && totalPages > 1)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              TextButton.icon(
+                                onPressed: safePage > 0
+                                    ? () => setState(() => _watchedVideosPage = safePage - 1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_left_rounded),
+                                label: const Text('Previous'),
+                              ),
+                              Text('${safePage + 1} / $totalPages'),
+                              TextButton.icon(
+                                onPressed: safePage < totalPages - 1
+                                    ? () => setState(() => _watchedVideosPage = safePage + 1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_right_rounded),
+                                label: const Text('Next'),
+                              ),
+                            ],
+                          ),
+                      ]),
       ),
     ]);
   }
