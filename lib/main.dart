@@ -25,7 +25,7 @@ final Uint8List _childProfilePlaceholderBytes = base64Decode('/9j/4AAQSkZJRgABAQ
 
 const String apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://192.168.31.92:3000',
+  defaultValue: 'http://192.168.31.92:5001/kidzshorts/asia-south1/api',
 );
 
 const MethodChannel kidsModeChannel = MethodChannel(
@@ -1105,6 +1105,19 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
     }
   }
 
+  Future<void> forgotPin() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ForgotPinScreen(),
+      ),
+    );
+
+    if (result == true && mounted) {
+      pinController.clear();
+      showAppMessage(context, 'Parent PIN reset successfully.');
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1223,7 +1236,18 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
                       loading: isLoading,
                       onPressed: isLoading ? null : login,
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: isLoading ? null : forgotPin,
+                      child: const Text(
+                        'Forgot PIN?',
+                        style: TextStyle(
+                          color: primaryColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -1253,6 +1277,445 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
   }
 }
 
+// ============================================================
+class ForgotPinScreen extends StatefulWidget {
+  const ForgotPinScreen({super.key});
+
+  @override
+  State<ForgotPinScreen> createState() => _ForgotPinScreenState();
+}
+
+class _ForgotPinScreenState extends State<ForgotPinScreen> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  final newPinController = TextEditingController();
+  final confirmPinController = TextEditingController();
+  final otpController = TextEditingController();
+
+  bool isSaving = false;
+  bool isOtpMethod = false;
+
+  InputDecoration inputDecoration(String label, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, color: const Color(0xFF7652D6)),
+      filled: true,
+      fillColor: const Color(0xFFF6F3FF),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 15,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFE5DDF8)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(
+          color: Color(0xFF7652D6),
+          width: 1.5,
+        ),
+      ),
+    );
+  }
+
+  Future<void> resetPin() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null || user.email == null) {
+      showAppMessage(context, 'Please login again.');
+      return;
+    }
+
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+    final newPin = newPinController.text.trim();
+    final confirmPin = confirmPinController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      showAppMessage(context, 'Enter email and password.');
+      return;
+    }
+
+    if (email.toLowerCase() != user.email!.trim().toLowerCase()) {
+      showAppMessage(
+        context,
+        'Email does not match the signed-in account.',
+      );
+      return;
+    }
+
+    if (!RegExp(r'^\d{4}$').hasMatch(newPin)) {
+      showAppMessage(context, 'Enter a valid 4-digit PIN.');
+      return;
+    }
+
+    if (newPin != confirmPin) {
+      showAppMessage(context, 'PINs do not match.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    try {
+      final credential = EmailAuthProvider.credential(
+        email: email,
+        password: password,
+      );
+
+      await user.reauthenticateWithCredential(credential);
+
+      await parentSettingsRef(user.uid).set({
+        'parentPinHash': createPinHash(user.uid, newPin),
+      }, SetOptions(merge: true));
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } on FirebaseAuthException catch (e) {
+      debugPrint('FORGOT PIN AUTH ERROR: ${e.code}');
+      if (mounted) {
+        showAppMessage(
+          context,
+          'Account verification failed. Check your email and password.',
+        );
+      }
+    } catch (e) {
+      debugPrint('FORGOT PIN ERROR: $e');
+      if (mounted) {
+        showAppMessage(
+          context,
+          'Unable to reset PIN. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    newPinController.dispose();
+    confirmPinController.dispose();
+    otpController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: purpleLight,
+      appBar: AppBar(
+        title: const Text('Reset Parent PIN'),
+        backgroundColor: Colors.white,
+        foregroundColor: darkColor,
+        elevation: 0,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(23),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(25),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(25),
+                  boxShadow: [
+                    BoxShadow(
+                      color: darkColor.withValues(alpha: 0.12),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      height: 68,
+                      width: 68,
+                      decoration: const BoxDecoration(
+                        color: purpleLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lock_reset_rounded,
+                        color: primaryColor,
+                        size: 38,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Reset Your Parent PIN',
+                      style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                        color: darkColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Verify your signed-in account and create a new 4-digit PIN.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: Colors.black54,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              setState(() {
+                                isOtpMethod = false;
+                                emailController.clear();
+                                passwordController.clear();
+                                otpController.clear();
+                                newPinController.clear();
+                                confirmPinController.clear();
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 15,
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: !isOtpMethod
+                                    ? purpleLight
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: !isOtpMethod
+                                      ? primaryColor
+                                      : Colors.black12,
+                                  width: !isOtpMethod ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.lock_outline_rounded,
+                                    color: !isOtpMethod
+                                        ? primaryColor
+                                        : Colors.black54,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Reset with Password',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              setState(() {
+                                isOtpMethod = true;
+                                emailController.clear();
+                                passwordController.clear();
+                                otpController.clear();
+                                newPinController.clear();
+                                confirmPinController.clear();
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 15,
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isOtpMethod
+                                    ? purpleLight
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isOtpMethod
+                                      ? primaryColor
+                                      : Colors.black12,
+                                  width: isOtpMethod ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.sms_outlined,
+                                    color: isOtpMethod
+                                        ? primaryColor
+                                        : Colors.black54,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Reset with OTP',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      decoration: inputDecoration(
+                        'Registered Email',
+                        Icons.email_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (!isOtpMethod)
+                      TextField(
+                        controller: passwordController,
+                        obscureText: true,
+                        textInputAction: TextInputAction.next,
+                        decoration: inputDecoration(
+                          'Account Password',
+                          Icons.lock_outline_rounded,
+                        ),
+                      )
+                    else
+                      TextField(
+                        controller: otpController,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        textInputAction: TextInputAction.next,
+                        decoration: inputDecoration(
+                          'Enter OTP',
+                          Icons.verified_user_outlined,
+                        ),
+                      ),
+                    if (isOtpMethod) ...[
+                      const SizedBox(height: 2),
+                      const Text(
+                        'OTP verification is not configured yet. This option will be available soon.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: newPinController,
+                      keyboardType: TextInputType.number,
+                      obscureText: true,
+                      maxLength: 4,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      textInputAction: TextInputAction.next,
+                      decoration: inputDecoration(
+                        'New 4-digit PIN',
+                        Icons.pin_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: confirmPinController,
+                      keyboardType: TextInputType.number,
+                      obscureText: true,
+                      maxLength: 4,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: inputDecoration(
+                        'Confirm New PIN',
+                        Icons.verified_user_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    ElevatedButton.icon(
+                      onPressed: isSaving
+                          ? null
+                          : isOtpMethod
+                              ? () => showAppMessage(
+                                    context,
+                                    'OTP verification is not configured yet.',
+                                  )
+                              : resetPin,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: isSaving
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.check_circle_outline),
+                      label: Text(
+                        isSaving
+                            ? 'Verifying...'
+                            : isOtpMethod
+                                ? 'OTP Setup Pending'
+                                : 'Reset PIN',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: isSaving
+                          ? null
+                          : () => Navigator.pop(context, false),
+                      child: const Text(
+                        'Back to Parent Zone',
+                        style: TextStyle(color: primaryColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// PARENT DASHBOARD
 // ============================================================
 // PARENT DASHBOARD
 // ============================================================
