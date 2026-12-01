@@ -1395,7 +1395,18 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
           ),
         ),
         child: SafeArea(
-          child: Center(
+          child: Stack(
+            children: [
+              Positioned(
+                top: 8,
+                left: 12,
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 28),
+                  tooltip: 'Back to Kids Home',
+                ),
+              ),
+              Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(23),
               child: Container(
@@ -1532,6 +1543,8 @@ class _ParentLoginScreenState extends State<ParentLoginScreen> {
               ),
             ),
           ),
+            ],
+          ),
         ),
       ),
     );
@@ -1555,6 +1568,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
 
   bool isSaving = false;
   bool isOtpMethod = false;
+  String? otpChallengeId;
+  String? otpVerificationToken;
+  bool otpVerified = false;
 
   InputDecoration inputDecoration(String label, IconData icon) {
     return InputDecoration(
@@ -1660,6 +1676,218 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
     }
   }
 
+
+  Future<void> sendForgotPinOtp() async {
+    final user = FirebaseAuth.instance.currentUser;
+    final email = emailController.text.trim().toLowerCase();
+
+    if (user == null || user.email == null) {
+      showAppMessage(context, 'Please login again.');
+      return;
+    }
+
+    if (email.isEmpty ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      showAppMessage(context, 'Please enter a valid email address.');
+      return;
+    }
+
+    if (email != user.email!.trim().toLowerCase()) {
+      showAppMessage(context, 'Email does not match the signed-in account.');
+      return;
+    }
+
+    setState(() {
+      isSaving = true;
+      otpChallengeId = null;
+      otpVerificationToken = null;
+      otpVerified = false;
+      otpController.clear();
+      newPinController.clear();
+      confirmPinController.clear();
+    });
+
+    try {
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/otp/send'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        final challengeId = data['challengeId']?.toString();
+        if (!mounted) return;
+
+        setState(() {
+          otpChallengeId = challengeId;
+        });
+
+        if (challengeId != null && challengeId.isNotEmpty) {
+          showAppMessage(
+            context,
+            'OTP sent to your email. Please check your inbox.',
+          );
+        } else {
+          showAppMessage(context, 'Could not send OTP. Please try again.');
+        }
+      } else if (mounted) {
+        showAppMessage(
+          context,
+          data['error']?.toString() ?? 'Could not send OTP. Please try again.',
+        );
+      }
+    } catch (e) {
+      debugPrint('FORGOT PIN OTP SEND ERROR: $e');
+      if (mounted) {
+        showAppMessage(
+          context,
+          'Could not send OTP. Check your internet and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  Future<void> verifyForgotPinOtp() async {
+    final user = FirebaseAuth.instance.currentUser;
+    final email = emailController.text.trim().toLowerCase();
+    final otp = otpController.text.trim();
+
+    if (user == null || user.email == null) {
+      showAppMessage(context, 'Please login again.');
+      return;
+    }
+
+    if (email != user.email!.trim().toLowerCase()) {
+      showAppMessage(context, 'Email does not match the signed-in account.');
+      return;
+    }
+
+    if (otpChallengeId == null ||
+        otp.length != 6 ||
+        !RegExp(r'^\d{6}$').hasMatch(otp)) {
+      showAppMessage(context, 'Please enter the valid 6-digit OTP.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/otp/verify'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email,
+          'challengeId': otpChallengeId,
+          'otp': otp,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        final token = data['verificationToken']?.toString();
+
+        if (!mounted) return;
+        setState(() {
+          otpVerificationToken = token;
+          otpVerified = token != null && token.isNotEmpty;
+        });
+
+        if (otpVerified) {
+          showAppMessage(context, 'OTP Verified successfully!');
+        } else {
+          showAppMessage(
+            context,
+            'Verification response invalid. Please try again.',
+          );
+        }
+      } else if (mounted) {
+        if (response.statusCode == 400) {
+          showAppMessage(
+            context,
+            'Incorrect OTP. Please enter the correct OTP.',
+          );
+        } else {
+          showAppMessage(
+            context,
+            data['error']?.toString() ?? 'OTP verification failed.',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('FORGOT PIN OTP VERIFY ERROR: $e');
+      if (mounted) {
+        showAppMessage(context, 'Could not verify OTP. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  Future<void> resetPinWithOtp() async {
+    if (!otpVerified ||
+        otpVerificationToken == null ||
+        otpVerificationToken!.isEmpty) {
+      showAppMessage(context, 'Please verify your OTP first.');
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null || user.email == null) {
+      showAppMessage(context, 'Please login again.');
+      return;
+    }
+
+    final email = emailController.text.trim();
+    final newPin = newPinController.text.trim();
+    final confirmPin = confirmPinController.text.trim();
+
+    if (email.toLowerCase() != user.email!.trim().toLowerCase()) {
+      showAppMessage(
+        context,
+        'Email does not match the signed-in account.',
+      );
+      return;
+    }
+
+    if (!RegExp(r'^\d{4}$').hasMatch(newPin)) {
+      showAppMessage(context, 'Enter a valid 4-digit PIN.');
+      return;
+    }
+
+    if (newPin != confirmPin) {
+      showAppMessage(context, 'PINs do not match.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    try {
+      await parentSettingsRef(user.uid).set({
+        'parentPinHash': createPinHash(user.uid, newPin),
+      }, SetOptions(merge: true));
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      debugPrint('FORGOT PIN OTP RESET ERROR: $e');
+      if (mounted) {
+        showAppMessage(
+          context,
+          'Unable to reset PIN. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
   @override
   void dispose() {
     emailController.dispose();
@@ -1743,6 +1971,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                             onTap: () {
                               setState(() {
                                 isOtpMethod = false;
+                                otpChallengeId = null;
+                                otpVerificationToken = null;
+                                otpVerified = false;
                                 emailController.clear();
                                 passwordController.clear();
                                 otpController.clear();
@@ -1796,6 +2027,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                             onTap: () {
                               setState(() {
                                 isOtpMethod = true;
+                                otpChallengeId = null;
+                                otpVerificationToken = null;
+                                otpVerified = false;
                                 emailController.clear();
                                 passwordController.clear();
                                 otpController.clear();
@@ -1849,6 +2083,19 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                       controller: emailController,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
+                      onChanged: (value) {
+                        if (isOtpMethod &&
+                            (otpChallengeId != null || otpVerified)) {
+                          setState(() {
+                            otpChallengeId = null;
+                            otpVerificationToken = null;
+                            otpVerified = false;
+                            otpController.clear();
+                            newPinController.clear();
+                            confirmPinController.clear();
+                          });
+                        }
+                      },
                       decoration: inputDecoration(
                         'Registered Email',
                         Icons.email_outlined,
@@ -1865,68 +2112,94 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                           Icons.lock_outline_rounded,
                         ),
                       )
-                    else
+                    else ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: isSaving ? null : sendForgotPinOtp,
+                          icon: const Icon(Icons.send_rounded),
+                          label: const Text('Send OTP'),
+                        ),
+                      ),
+                      if (otpChallengeId != null) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: otpController,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          textInputAction: TextInputAction.done,
+                          decoration: inputDecoration(
+                            'Enter 6-digit OTP',
+                            Icons.verified_user_outlined,
+                          ),
+                        ),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: isSaving ? null : verifyForgotPinOtp,
+                            icon: const Icon(Icons.verified_outlined),
+                            label: const Text('Verify OTP'),
+                          ),
+                        ),
+                      ],
+                      if (otpVerified) ...[
+                        const SizedBox(height: 10),
+                        const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.check_circle, color: Colors.green),
+                            SizedBox(width: 8),
+                            Text(
+                              'OTP Verified',
+                              style: TextStyle(
+                                color: Colors.green,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                    if (!isOtpMethod || otpVerified) ...[
+                      const SizedBox(height: 14),
                       TextField(
-                        controller: otpController,
+                        controller: newPinController,
                         keyboardType: TextInputType.number,
-                        maxLength: 6,
+                        obscureText: true,
+                        maxLength: 4,
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
                         ],
                         textInputAction: TextInputAction.next,
                         decoration: inputDecoration(
-                          'Enter OTP',
+                          'New 4-digit PIN',
+                          Icons.pin_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: confirmPinController,
+                        keyboardType: TextInputType.number,
+                        obscureText: true,
+                        maxLength: 4,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: inputDecoration(
+                          'Confirm New PIN',
                           Icons.verified_user_outlined,
                         ),
                       ),
-                    if (isOtpMethod) ...[
-                      const SizedBox(height: 2),
-                      const Text(
-                        'OTP verification is not configured yet. This option will be available soon.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange,
-                        ),
-                      ),
                     ],
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: newPinController,
-                      keyboardType: TextInputType.number,
-                      obscureText: true,
-                      maxLength: 4,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      textInputAction: TextInputAction.next,
-                      decoration: inputDecoration(
-                        'New 4-digit PIN',
-                        Icons.pin_outlined,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    TextField(
-                      controller: confirmPinController,
-                      keyboardType: TextInputType.number,
-                      obscureText: true,
-                      maxLength: 4,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      decoration: inputDecoration(
-                        'Confirm New PIN',
-                        Icons.verified_user_outlined,
-                      ),
-                    ),
                     const SizedBox(height: 18),
                     ElevatedButton.icon(
                       onPressed: isSaving
                           ? null
                           : isOtpMethod
-                              ? () => showAppMessage(
-                                    context,
-                                    'OTP verification is not configured yet.',
-                                  )
+                              ? resetPinWithOtp
                               : resetPin,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryColor,
@@ -1947,11 +2220,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                             )
                           : const Icon(Icons.check_circle_outline),
                       label: Text(
-                        isSaving
-                            ? 'Verifying...'
-                            : isOtpMethod
-                                ? 'OTP Setup Pending'
-                                : 'Reset PIN',
+                        isSaving ? 'Please wait...' : 'Reset PIN',
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -2745,6 +3014,11 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                  tooltip: 'Back to Kids Home',
+                ),
                 Container(width: 48, height: 48, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17)), child: const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 36)),
                 const SizedBox(width: 10),
                 const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
