@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:image_picker/image_picker.dart';
@@ -560,8 +561,46 @@ class UserSettingsGate extends StatelessWidget {
 // LOGIN SCREEN
 // ============================================================
 
-class LoginScreen extends StatelessWidget {
+class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  bool isGoogleLoading = false;
+
+  Future<void> signInWithGoogle() async {
+    if (isGoogleLoading) return;
+
+    setState(() => isGoogleLoading = true);
+
+    try {
+      final googleSignIn = GoogleSignIn.instance;
+      await googleSignIn.initialize();
+
+      final googleUser = await googleSignIn.authenticate();
+      final googleAuth = googleUser.authentication;
+
+      final credential = GoogleAuthProvider.credential(
+        idToken: googleAuth.idToken,
+      );
+
+      await FirebaseAuth.instance.signInWithCredential(credential);
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        showAppMessage(context, e.message ?? 'Google sign-in failed.');
+      }
+    } catch (e) {
+      final error = e.toString();
+      if (mounted && !error.toLowerCase().contains('canceled')) {
+        showAppMessage(context, error.replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => isGoogleLoading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -662,18 +701,13 @@ class LoginScreen extends StatelessWidget {
                         width: double.infinity,
                         height: 55,
                         child: OutlinedButton.icon(
-                          onPressed: () {
-                            showAppMessage(
-                              context,
-                              'Google Login will be added next.',
-                            );
-                          },
+                          onPressed: isGoogleLoading ? null : signInWithGoogle,
                           icon: const Icon(
                             Icons.g_mobiledata,
                             size: 32,
                             color: Color(0xFF4285F4),
                           ),
-                          label: const Text('Continue with Google'),
+                          label: Text(isGoogleLoading ? 'Connecting...' : 'Continue with Google'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: darkColor,
                             side: const BorderSide(
