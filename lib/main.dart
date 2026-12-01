@@ -23,6 +23,8 @@ final Uint8List _childProfilePlaceholderBytes = base64Decode('/9j/4AAQSkZJRgABAQ
 
 
 
+// KidzShorts OTP API (Cloudflare Worker)
+const String otpApiBaseUrl = 'https://cloudflare-otp.kidzshortsapp.workers.dev';
 const String apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://192.168.31.92:5001/kidzshorts/asia-south1/api',
@@ -805,15 +807,24 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final nameController = TextEditingController();
+  final otpController = TextEditingController();
+
+  String? otpChallengeId;
+  String? otpVerificationToken;
+  bool otpSent = false;
+  bool otpVerified = false;
 
   bool obscurePassword = true;
   bool isLoading = false;
+  bool verificationEmailSent = false;
+  bool emailVerified = false;
 
   @override
   void dispose() {
     emailController.dispose();
     passwordController.dispose();
     nameController.dispose();
+    otpController.dispose();
     super.dispose();
   }
 
@@ -838,8 +849,165 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
     }
   }
 
-  Future<void> authenticate() async {
+  Future<void> sendOtp() async {
+    final email = emailController.text.trim().toLowerCase();
+
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      showAppMessage(context, 'Please enter a valid email address.');
+      return;
+    }
+    setState(() => isLoading = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/otp/send'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (!mounted) return;
+        setState(() {
+          otpChallengeId = data['challengeId']?.toString();
+          otpVerificationToken = null;
+          otpSent = otpChallengeId != null;
+          otpVerified = false;
+          otpController.clear();
+        });
+        showAppMessage(context, 'OTP sent to your email. Please check your inbox.');
+      } else {
+        if (mounted) {
+          showAppMessage(context, data['error']?.toString() ?? 'Could not send OTP. Please try again.');
+        }
+      }
+    } catch (e) {
+      debugPrint('OTP SEND ERROR: $e');
+      if (mounted) {
+        showAppMessage(context, 'Could not send OTP. Check your internet and try again.');
+      }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+  Future<void> verifyOtp() async {
+    final email = emailController.text.trim().toLowerCase();
+    final otp = otpController.text.trim();
+
+    if (otpChallengeId == null || otp.length != 6 || !RegExp(r'^\d{6}$').hasMatch(otp)) {
+      showAppMessage(context, 'Please enter the valid 6-digit OTP.');
+      return;
+    }
+
+    setState(() => isLoading = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/otp/verify'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email,
+          'challengeId': otpChallengeId,
+          'otp': otp,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (!mounted) return;
+        setState(() {
+          otpVerificationToken = data['verificationToken']?.toString();
+          otpVerified = otpVerificationToken != null &&
+              otpVerificationToken!.isNotEmpty;
+        });
+
+        if (otpVerified) {
+          showAppMessage(context, 'Email Verified successfully!');
+        } else {
+          showAppMessage(context, 'Verification response invalid. Please try again.');
+        }
+      } else {
+        if (mounted) {
+          showAppMessage(context, data['error']?.toString() ?? 'OTP verification failed.');
+        }
+      }
+    } catch (e) {
+      debugPrint('OTP VERIFY ERROR: $e');
+      if (mounted) {
+        showAppMessage(context, 'Could not verify OTP. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+  Future<void> sendVerificationEmail() async {
+    final name = nameController.text.trim();
     final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (name.isEmpty || email.isEmpty || !email.contains('@') || password.length < 6) {
+      showAppMessage(context, 'Please enter your name, valid email and password (at least 6 characters).');
+      return;
+    }
+
+    setState(() => isLoading = true);
+    try {
+      final auth = FirebaseAuth.instance;
+      final credential = await auth.createUserWithEmailAndPassword(email: email, password: password);
+      final user = credential.user;
+      if (user == null) throw Exception('Account creation failed.');
+      await user.updateDisplayName(name);
+      await user.sendEmailVerification();
+      await auth.signOut();
+      if (!mounted) return;
+      setState(() {
+        verificationEmailSent = true;
+        emailVerified = false;
+      });
+      showAppMessage(context, 'Verification email sent. Please check your inbox and spam folder.');
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, getFirebaseError(e));
+    } catch (e) {
+      debugPrint('EMAIL VERIFICATION ERROR: $e');
+      if (mounted) showAppMessage(context, 'Could not send verification email. Please try again.');
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  Future<void> checkEmailVerification() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+    if (!verificationEmailSent || email.isEmpty || password.isEmpty) return;
+
+    setState(() => isLoading = true);
+    try {
+      final auth = FirebaseAuth.instance;
+      final credential = await auth.signInWithEmailAndPassword(email: email, password: password);
+      await credential.user?.reload();
+      final verified = auth.currentUser?.emailVerified == true;
+      if (!verified) {
+        await auth.signOut();
+        if (mounted) showAppMessage(context, 'Email is not verified yet. Please open the link sent to your inbox.');
+        return;
+      }
+      if (!mounted) return;
+      setState(() => emailVerified = true);
+      showAppMessage(context, 'Email Verified successfully!');
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, getFirebaseError(e));
+    } catch (e) {
+      debugPrint('EMAIL CHECK ERROR: $e');
+      if (mounted) showAppMessage(context, 'Could not check email verification. Please try again.');
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  Future<void> authenticate() async {
+    final email = emailController.text.trim().toLowerCase();
     final password = passwordController.text;
     final isSignup = widget.createAccount;
 
@@ -858,19 +1026,39 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
       return;
     }
 
+    if (isSignup && (!otpVerified || otpVerificationToken == null)) {
+      showAppMessage(context, 'Please verify your email with OTP first.');
+      return;
+    }
+
     setState(() => isLoading = true);
 
     try {
       final auth = FirebaseAuth.instance;
 
       if (isSignup) {
-        final credential = await auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
+        final response = await http.post(
+          Uri.parse('$otpApiBaseUrl/account/create'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'email': email,
+            'password': password,
+            'displayName': nameController.text.trim(),
+            'verificationToken': otpVerificationToken,
+          }),
         );
 
-        await credential.user?.updateDisplayName(
-          nameController.text.trim(),
+        final data = jsonDecode(response.body);
+
+        if (response.statusCode != 200 || data['success'] != true) {
+          throw Exception(
+            data['error']?.toString() ?? 'Could not create account.',
+          );
+        }
+
+        await auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
         );
       } else {
         await auth.signInWithEmailAndPassword(
@@ -886,13 +1074,15 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
     } catch (e) {
       debugPrint('AUTH ERROR: $e');
       if (mounted) {
-        showAppMessage(context, 'Something went wrong. Please try again.');
+        showAppMessage(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
   }
-
   InputDecoration inputDecoration(
     String label,
     IconData icon, {
@@ -990,14 +1180,85 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
+                onChanged: (value) {
+                  setState(() {
+                    otpSent = false;
+                    otpVerified = false;
+                    otpChallengeId = null;
+                    otpVerificationToken = null;
+                    otpController.clear();
+                  });
+                },
                 decoration: inputDecoration(
                   'Email Address',
                   Icons.email_outlined,
                 ),
               ),
               const SizedBox(height: 17),
+              if (isSignup) ...[
+                if (otpVerified)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: Colors.green.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.verified_rounded, color: Colors.green),
+                        SizedBox(width: 10),
+                        Text(
+                          'Email Verified ✓',
+                          style: TextStyle(
+                            color: Colors.green,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: isLoading || !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(emailController.text.trim()) ? null : sendOtp,
+                      icon: const Icon(Icons.email_outlined),
+                      label: Text(otpSent ? 'Resend OTP' : 'Send OTP'),
+                    ),
+                  ),
+                  if (otpSent) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: otpController,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: inputDecoration(
+                        'Enter 6-digit OTP',
+                        Icons.pin_outlined,
+                      ),
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: isLoading ? null : verifyOtp,
+                        icon: const Icon(Icons.verified_user_outlined),
+                        label: const Text('Verify OTP'),
+                      ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 17),
+              ],
               TextField(
                 controller: passwordController,
+                onChanged: (value) => setState(() {}),
                 obscureText: obscurePassword,
                 autofillHints: [
                   isSignup ? AutofillHints.newPassword : AutofillHints.password,
@@ -1024,7 +1285,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                     ? Icons.person_add_alt_1_rounded
                     : Icons.login_rounded,
                 loading: isLoading,
-                onPressed: isLoading ? null : authenticate,
+                onPressed: isLoading || (isSignup && (nameController.text.trim().isEmpty || passwordController.text.length < 6 || !otpVerified || otpVerificationToken == null)) ? null : authenticate,
               ),
             ],
           ),
@@ -5567,6 +5828,7 @@ letterSpacing: -0.2,
         const SizedBox(height: 8),
         TextField(
           controller: nameController,
+                  onChanged: (value) => setState(() {}),
           textCapitalization: TextCapitalization.words,
           style: TextStyle(
             color: const Color(0xFF321078),

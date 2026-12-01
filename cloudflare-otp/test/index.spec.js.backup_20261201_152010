@@ -1,0 +1,50 @@
+﻿import {
+    env,
+    createExecutionContext,
+    waitOnExecutionContext,
+    SELF,
+} from "cloudflare:test";
+import { describe, it, expect } from "vitest";
+import worker from "../src";
+
+describe("KidzShorts OTP Worker", () => {
+    it("returns health status (unit)", async () => {
+        const request = new Request("http://example.com/health");
+        const ctx = createExecutionContext();
+
+        const response = await worker.fetch(request, env, ctx);
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            success: true,
+            service: "KidzShorts OTP API",
+        });
+    });
+
+    it("returns health status (integration)", async () => {
+        const response = await SELF.fetch("http://example.com/health");
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            success: true,
+            service: "KidzShorts OTP API",
+        });
+    });
+
+    it("rejects unknown routes", async () => {
+        const response = await SELF.fetch("http://example.com/unknown");
+
+        expect(response.status).toBe(404);
+    });
+
+    it("rejects invalid email before sending OTP", async () => {
+        const response = await SELF.fetch("http://example.com/otp/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: "invalid-email" }),
+        });
+
+        expect(response.status).toBe(400);
+    });
+});
