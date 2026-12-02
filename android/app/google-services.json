@@ -14,6 +14,51 @@
       },
       "oauth_client": [
         {
+          "client_id": "303400423015-ecj3ispu66ot7no176pu7nnecgpu7qoh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kidz_shorts",
+            "certificate_hash": "2a41ce0315726677421074b871c68af64cfdd837"
+          }
+        },
+        {
+          "client_id": "303400423015-a5gq4psje3i5jv5gfb21as7c46uafulk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8PLUIvu13ARbY-gj6E9LrLi64DfDm8E4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "303400423015-a5gq4psje3i5jv5gfb21as7c46uafulk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:303400423015:android:d07b8947b6f40d1e0f0ec2",
+        "android_client_info": {
+          "package_name": "com.kidzshorts.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "303400423015-vumm4uvoc3vi3jkvqhasume1n6g36lkb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.kidzshorts.app",
+            "certificate_hash": "2a41ce0315726677421074b871c68af64cfdd837"
+          }
+        },
+        {
           "client_id": "303400423015-a5gq4psje3i5jv5gfb21as7c46uafulk.apps.googleusercontent.com",
           "client_type": 3
         }

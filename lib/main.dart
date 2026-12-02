@@ -16,8 +16,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import 'firebase_options.dart';
+import 'premium_subscription_screen.dart';
 
 // KidzShorts Child Profile artwork (embedded so no extra asset setup is required).
 final Uint8List _childProfilePlaceholderBytes = base64Decode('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');
@@ -32,7 +34,7 @@ const String apiBaseUrl = String.fromEnvironment(
 );
 
 const MethodChannel kidsModeChannel = MethodChannel(
-  'com.example.kidz_shorts/kids_mode',
+  'com.kidzshorts.app/kids_mode',
 );
 
 final RouteObserver<ModalRoute<dynamic>> kidzRouteObserver =
@@ -418,7 +420,7 @@ class AuthGate extends StatelessWidget {
           return const LoginScreen();
         }
 
-        return UserSettingsGate(user: user);
+        return PremiumAccessGate(user: user);
       },
     );
   }
@@ -470,6 +472,309 @@ class LoadingScreen extends StatelessWidget {
             const Text('Getting the fun ready...', style: TextStyle(color: Colors.black45, fontSize: 12, fontWeight: FontWeight.w600)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class PremiumAccessGate extends StatefulWidget {
+  final User user;
+
+  const PremiumAccessGate({super.key, required this.user});
+
+  @override
+  State<PremiumAccessGate> createState() => _PremiumAccessGateState();
+}
+
+class _PremiumAccessGateState extends State<PremiumAccessGate> {
+  late final Razorpay _razorpay;
+
+  bool _checking = true;
+  bool _active = false;
+  bool _busy = false;
+  String? _error;
+  String? _subscriptionId;
+
+  @override
+  void initState() {
+    super.initState();
+    _razorpay = Razorpay();
+    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError);
+    _checkStatus();
+  }
+
+  Future<Map<String, dynamic>> _workerPost(
+    String endpoint,
+    Map<String, dynamic> body,
+  ) async {
+    String? token = await widget.user.getIdToken(true);
+
+    if (token == null || token.isEmpty) {
+      throw Exception('Firebase authentication token unavailable.');
+    }
+
+    final response = await http.post(
+      Uri.parse('$otpApiBaseUrl$endpoint'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(body),
+    );
+
+    final decoded = jsonDecode(response.body);
+
+    if (decoded is! Map) {
+      throw Exception('Invalid response from subscription server.');
+    }
+
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        data['success'] != true) {
+      throw Exception(
+        data['error']?.toString() ?? 'Subscription request failed.',
+      );
+    }
+
+    return data;
+  }
+
+  Future<void> _checkStatus() async {
+    if (!mounted) return;
+
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+
+    try {
+      final data = await _workerPost('/premium/status', {});
+
+      if (!mounted) return;
+
+      setState(() {
+        _active = data['premiumActive'] == true;
+        _checking = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _checking = false;
+        _active = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _startCheckout() async {
+    if (_busy) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    try {
+      final data = await _workerPost(
+        '/premium/subscription/create',
+        {},
+      );
+
+      final subscriptionId = data['subscriptionId']?.toString();
+      final keyId = data['keyId']?.toString();
+
+      if (subscriptionId == null ||
+          subscriptionId.isEmpty ||
+          keyId == null ||
+          keyId.isEmpty) {
+        throw Exception('Subscription details are incomplete.');
+      }
+
+      _subscriptionId = subscriptionId;
+
+      _razorpay.open({
+        'key': keyId,
+        'subscription_id': subscriptionId,
+        'name': 'KidzShorts',
+        'description': 'KidzShorts Premium',
+        'prefill': {
+          'email': widget.user.email ?? '',
+        },
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  void _handlePaymentError(dynamic response) {
+    if (!mounted) return;
+
+    setState(() {
+      _busy = false;
+      _error = 'Payment was not completed. Please try again.';
+    });
+  }
+
+  Future<void> _handlePaymentSuccess(dynamic response) async {
+    final paymentId = response.paymentId?.toString();
+    final signature = response.signature?.toString();
+    final subscriptionId = _subscriptionId;
+
+    if (paymentId == null ||
+        paymentId.isEmpty ||
+        signature == null ||
+        signature.isEmpty ||
+        subscriptionId == null) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _error = 'Payment verification details are incomplete.';
+      });
+      return;
+    }
+
+    try {
+      final verification = await _workerPost(
+        '/premium/subscription/verify',
+        {
+          'subscriptionId': subscriptionId,
+          'paymentId': paymentId,
+          'signature': signature,
+        },
+      );
+
+      if (verification['premiumActive'] == true) {
+        if (!mounted) return;
+
+        setState(() {
+          _active = true;
+          _busy = false;
+          _error = null;
+        });
+        return;
+      }
+
+      // Wait for Razorpay webhook/backend to activate the subscription.
+      for (int attempt = 0; attempt < 8; attempt++) {
+        await Future.delayed(const Duration(seconds: 3));
+
+        final status = await _workerPost('/premium/status', {});
+
+        if (status['premiumActive'] == true) {
+          if (!mounted) return;
+
+          setState(() {
+            _active = true;
+            _busy = false;
+            _error = null;
+          });
+          return;
+        }
+      }
+
+      throw Exception(
+        'Payment received, but Premium activation is still pending. '
+        'Please retry status verification.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _active = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _razorpay.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const LoadingScreen();
+    }
+
+    if (_active) {
+      return UserSettingsGate(user: widget.user);
+    }
+
+    if (_error != null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF7F3FF),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 52,
+                  color: Color(0xFF6D28D9),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Premium verification required',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: _checkStatus,
+                  child: const Text('Retry Verification'),
+                ),
+                TextButton(
+                  onPressed: () => FirebaseAuth.instance.signOut(),
+                  child: const Text('Logout'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return PopScope(
+      canPop: false,
+      child: Stack(
+        children: [
+          PremiumSubscriptionScreen(
+            mandatory: true,
+            onBuyPressed: _startCheckout,
+          ),
+          if (_busy)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black38,
+                child: const Center(
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1084,16 +1389,12 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
 
         final data = jsonDecode(response.body);
 
-        if (response.statusCode != 200 || data['success'] != true) {
+        if (response.statusCode < 200 || response.statusCode >= 300 || data['success'] != true) {
           throw Exception(
             data['error']?.toString() ?? 'Could not create account.',
           );
         }
 
-        await auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
       } else {
         await auth.signInWithEmailAndPassword(
           email: email,
@@ -1246,7 +1547,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                         Icon(Icons.verified_rounded, color: Colors.green),
                         SizedBox(width: 10),
                         Text(
-                          'Email Verified ✓',
+                          'Email Verified âœ“',
                           style: TextStyle(
                             color: Colors.green,
                             fontWeight: FontWeight.w700,
@@ -2337,6 +2638,166 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     }
   }
 
+  Future<void> _openPremiumPreview() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw Exception('Please sign in again.');
+
+      final token = await user.getIdToken(true);
+      if (token == null || token.isEmpty) {
+        throw Exception('Authentication token unavailable.');
+      }
+
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/premium/status'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({}),
+      );
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) throw Exception('Invalid subscription response.');
+      final data = Map<String, dynamic>.from(decoded);
+
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          data['success'] != true) {
+        throw Exception(data['error']?.toString() ?? 'Unable to check subscription.');
+      }
+
+      final isActive = data['premiumActive'] == true;
+      if (!mounted) return;
+
+     Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PremiumSubscriptionScreen(
+            activeSubscription: isActive,
+            onCancelPressed: isActive ? _openCancellationFeedback : null,
+            onSafeWatchPressed: isActive
+                ? () => Navigator.popUntil(context, (route) => route.isFirst)
+                : null,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('PREMIUM STATUS ERROR: $e');
+      if (mounted) {
+        showAppMessage(context, 'Unable to check subscription. Please try again.');
+      }
+    }
+  }
+
+  void _openCancellationFeedback() {
+    final dashboardRoute = ModalRoute.of(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SubscriptionCancellationFeedbackScreen(
+          onBackPressed: () {
+            if (dashboardRoute != null) {
+              Navigator.popUntil(
+                context,
+                (route) => identical(route, dashboardRoute),
+              );
+            }
+          },
+          onConfirmPressed: _cancelPremiumSubscription,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _cancelPremiumSubscription(String feedback) async {
+    if (feedback.trim().isEmpty) return;
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw Exception('Please sign in again.');
+
+      final token = await user.getIdToken(true);
+      if (token == null || token.isEmpty) {
+        throw Exception('Authentication token unavailable.');
+      }
+
+      final response = await http.post(
+        Uri.parse('$otpApiBaseUrl/premium/subscription/cancel'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({}),
+      );
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) throw Exception('Invalid cancellation response.');
+      final data = Map<String, dynamic>.from(decoded);
+
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          data['success'] != true ||
+          data['premiumActive'] != false) {
+        throw Exception(data['error']?.toString() ?? 'Cancellation failed.');
+      }
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.check_circle_rounded,
+                color: Colors.green,
+                size: 72,
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Subscription Cancelled Successfully!',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Thank you for being a part of KidzShorts 💛\n\n'
+                'Your Premium subscription has been successfully cancelled.\n\n'
+                'To continue enjoying safe and fun learning videos, please log in again and purchase a subscription whenever you are ready.\n\n'
+                'We will be happy to welcome you back!\n\n'
+                'Thank you for choosing KidzShorts.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('Continue'),
+              ),
+            ),
+          ],
+        ),
+      );      if (!mounted) return;
+      await FirebaseAuth.instance.signOut();
+      kidzNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    } catch (e) {
+      debugPrint('PREMIUM CANCELLATION ERROR: $e');
+      if (mounted) {
+        showAppMessage(context, 'Cancellation failed. Please try again.');
+      }
+    }
+  }
   final GlobalKey _securitySectionKey = GlobalKey();
   final GlobalKey _screenTimeSectionKey = GlobalKey();
   final GlobalKey _appSettingsSectionKey = GlobalKey();
@@ -3130,6 +3591,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         _dashboardAction(title: 'Security', subtitle: 'PIN settings', icon: Icons.shield_rounded, color: const Color(0xFF356DEB), tint: const Color(0xFFE1ECFF), onTap: _openSecuritySettings),
         _dashboardAction(title: 'Usage Report', subtitle: 'View screen time', icon: Icons.bar_chart_rounded, color: const Color(0xFF08A978), tint: const Color(0xFFDDF8E9), onTap: _openUsageReport),
         _dashboardAction(title: 'App Settings', subtitle: 'Customize app', icon: Icons.settings_rounded, color: const Color(0xFFEA8B13), tint: const Color(0xFFFFEBCB), onTap: _openAppSettings),
+        _dashboardAction(title: 'Premium', subtitle: 'Subscription & benefits', icon: Icons.workspace_premium_rounded, color: const Color(0xFF8B5CF6), tint: const Color(0xFFEDE4FF), onTap: _openPremiumPreview),
       ],
     );
   }
@@ -3529,34 +3991,34 @@ Widget buildAgeGroup() {
 
   Widget buildLanguage() {
     final primaryLanguages = [
-      {'name': 'English', 'flag': '🇺🇸'},
-      {'name': 'Marathi', 'flag': '🇮🇳'},
-      {'name': 'Hindi', 'flag': '🇮🇳'},
-      {'name': 'Gujarati', 'flag': '🇮🇳'},
-      {'name': 'Tamil', 'flag': '🇮🇳'},
-      {'name': 'Telugu', 'flag': '🇮🇳'},
-      {'name': 'Kannada', 'flag': '🇮🇳'},
-      {'name': 'Bangla', 'flag': '🇧🇩'},
-      {'name': 'Malayalam', 'flag': '🇮🇳'},
-      {'name': 'Punjabi', 'flag': '🇮🇳'},
+      {'name': 'English', 'flag': 'ðŸ‡ºðŸ‡¸'},
+      {'name': 'Marathi', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Hindi', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Gujarati', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Tamil', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Telugu', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Kannada', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Bangla', 'flag': 'ðŸ‡§ðŸ‡©'},
+      {'name': 'Malayalam', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Punjabi', 'flag': 'ðŸ‡®ðŸ‡³'},
     ];
 
     final moreLanguages = [
-      {'name': 'Urdu', 'flag': '🇵🇰'},
-      {'name': 'Nepali', 'flag': '🇳🇵'},
-      {'name': 'Odia', 'flag': '🇮🇳'},
-      {'name': 'Assamese', 'flag': '🇮🇳'},
-      {'name': 'Sanskrit', 'flag': '🇮🇳'},
-      {'name': 'Kashmiri', 'flag': '🇮🇳'},
-      {'name': 'Sindhi', 'flag': '🇮🇳'},
-      {'name': 'Konkani', 'flag': '🇮🇳'},
-      {'name': 'Manipuri', 'flag': '🇮🇳'},
-      {'name': 'Bodo', 'flag': '🇮🇳'},
-      {'name': 'Dogri', 'flag': '🇮🇳'},
-      {'name': 'Maithili', 'flag': '🇮🇳'},
-      {'name': 'Santali', 'flag': '🇮🇳'},
-      {'name': 'French', 'flag': '🇫🇷'},
-      {'name': 'Spanish', 'flag': '🇪🇸'},
+      {'name': 'Urdu', 'flag': 'ðŸ‡µðŸ‡°'},
+      {'name': 'Nepali', 'flag': 'ðŸ‡³ðŸ‡µ'},
+      {'name': 'Odia', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Assamese', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Sanskrit', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Kashmiri', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Sindhi', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Konkani', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Manipuri', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Bodo', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Dogri', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Maithili', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'Santali', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'French', 'flag': 'ðŸ‡«ðŸ‡·'},
+      {'name': 'Spanish', 'flag': 'ðŸ‡ªðŸ‡¸'},
     ];
 
     final allLanguages = [...primaryLanguages, ...moreLanguages];
@@ -5263,6 +5725,151 @@ class _UsageReportContentState extends State<_UsageReportContent> {
 }
 // CHILD PROFILE
 // ============================================================
+
+class SubscriptionCancellationFeedbackScreen extends StatefulWidget {
+  final VoidCallback onBackPressed;
+  final Future<void> Function(String feedback) onConfirmPressed;
+
+  const SubscriptionCancellationFeedbackScreen({
+    super.key,
+    required this.onBackPressed,
+    required this.onConfirmPressed,
+  });
+
+  @override
+  State<SubscriptionCancellationFeedbackScreen> createState() =>
+      _SubscriptionCancellationFeedbackScreenState();
+}
+
+class _SubscriptionCancellationFeedbackScreenState
+    extends State<SubscriptionCancellationFeedbackScreen> {
+  final Set<String> _selectedReasons = {};
+  final TextEditingController _feedbackController = TextEditingController();
+  bool _isSubmitting = false;
+
+  bool get _hasFeedback {
+    final text = _feedbackController.text.trim();
+    if (_selectedReasons.contains('Other')) return text.isNotEmpty;
+    return _selectedReasons.isNotEmpty || text.isNotEmpty;
+  }
+
+  @override
+  void dispose() {
+    _feedbackController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmCancellation() async {
+    if (!_hasFeedback || _isSubmitting) return;
+
+    final feedback = [
+      ..._selectedReasons,
+      if (_feedbackController.text.trim().isNotEmpty)
+        _feedbackController.text.trim(),
+    ].join('; ');
+
+    setState(() => _isSubmitting = true);
+    try {
+      await widget.onConfirmPressed(feedback);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const reasons = [
+      'Too expensive',
+      'Not using the app enough',
+      'Technical issues',
+      'Found an alternative',
+      'Other',
+    ];
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFE5F5FF),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFE5F5FF),
+        elevation: 0,
+        title: const Text('Cancel Subscription'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: _isSubmitting ? null : widget.onBackPressed,
+        ),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text(
+              'We are sorry to see you go.',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            const Text('Please tell us why you are cancelling.'),
+            const SizedBox(height: 18),
+            ...reasons.map(
+              (reason) => CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(reason),
+                value: _selectedReasons.contains(reason),
+                onChanged: _isSubmitting
+                    ? null
+                    : (checked) {
+                        setState(() {
+                          if (checked == true) {
+                            _selectedReasons.add(reason);
+                          } else {
+                            _selectedReasons.remove(reason);
+                          }
+                        });
+                      },
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _feedbackController,
+              enabled: !_isSubmitting,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Additional feedback (optional)',
+                hintText: 'Tell us more...',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton(
+              onPressed: _isSubmitting ? null : widget.onBackPressed,
+              child: const Text('Back'),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 52,
+              child: ElevatedButton(
+                onPressed: (!_hasFeedback || _isSubmitting)
+                    ? null
+                    : _confirmCancellation,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade700,
+                  foregroundColor: Colors.white,
+                ),
+                child: _isSubmitting
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text(
+                        'Confirm Cancel',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class ChildProfileScreen extends StatefulWidget {
   final String initialName;
@@ -8385,7 +8992,10 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     final screenSize = MediaQuery.of(context).size;
 
     return PopScope(
-      canPop: true,
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) openParentControls();
+      },
       child: Scaffold(
         backgroundColor: const Color(0xFF09090D),
         bottomNavigationBar: _KidzBottomBar(
@@ -8823,3 +9433,4 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     );
   }
 }
+

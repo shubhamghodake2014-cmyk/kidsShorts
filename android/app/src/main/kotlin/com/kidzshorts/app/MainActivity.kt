@@ -1,4 +1,4 @@
-package com.example.kidz_shorts
+﻿package com.kidzshorts.app
 
 import android.content.ComponentName
 import android.content.Intent
@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL = "com.example.kidz_shorts/kids_mode"
+        private const val CHANNEL = "com.kidzshorts.app/kids_mode"
         private const val PREFS_NAME = "kidzshorts_kids_mode"
         private const val KEY_PROTECTION_ENABLED = "protection_enabled"
     }
@@ -70,3 +70,4 @@ class MainActivity : FlutterActivity() {
         return false
     }
 }
+
