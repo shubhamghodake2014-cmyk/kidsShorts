@@ -851,6 +851,9 @@ class UserSettingsGate extends StatelessWidget {
 
         return KidsHomeScreen(
           language: data?['language'] ?? 'Marathi',
+          languages: List<String>.from(
+            data?['languages'] ?? [data?['language'] ?? 'Marathi'],
+          ),
           categories: List<String>.from(
             data?['categories'] ?? ['Rhymes', 'Education'],
           ),
@@ -1902,6 +1905,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   final otpController = TextEditingController();
 
   bool isSaving = false;
+  bool _isOpeningPremium = false;
   bool isOtpMethod = false;
   String? otpChallengeId;
   String? otpVerificationToken;
@@ -2602,6 +2606,7 @@ class ParentDashboard extends StatefulWidget {
 class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingObserver {
   String ageGroup = '2 - 4 Years';
   String language = 'Marathi';
+  Set<String> selectedLanguages = {'Marathi'};
   String languageSearchQuery = '';
   bool showAllLanguages = false;
   double screenTime = 30;
@@ -2627,6 +2632,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   final reenterPinController = TextEditingController();
 
   bool isSaving = false;
+  bool _isOpeningPremium = false;
   StateSetter? _activeSubPageSetState;
 
   void _refreshSubPage(VoidCallback action) {
@@ -2638,7 +2644,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     }
   }
 
-  Future<void> _openPremiumPreview() async {
+  Future<bool> _fetchPremiumStatus() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('Please sign in again.');
@@ -2667,29 +2673,83 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         throw Exception(data['error']?.toString() ?? 'Unable to check subscription.');
       }
 
-      final isActive = data['premiumActive'] == true;
-      if (!mounted) return;
-
-     Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PremiumSubscriptionScreen(
-            activeSubscription: isActive,
-            onCancelPressed: isActive ? _openCancellationFeedback : null,
-            onSafeWatchPressed: isActive
-                ? () => Navigator.popUntil(context, (route) => route.isFirst)
-                : null,
-          ),
-        ),
-      );
-    } catch (e) {
-      debugPrint('PREMIUM STATUS ERROR: $e');
-      if (mounted) {
-        showAppMessage(context, 'Unable to check subscription. Please try again.');
-      }
+      return data['premiumActive'] == true;
+    } finally {
+      if (mounted) setState(() => _isOpeningPremium = false);
     }
   }
 
+  void _openPremiumPreview() {
+    if (_isOpeningPremium) return;
+
+    setState(() => _isOpeningPremium = true);
+    final statusFuture = _fetchPremiumStatus();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (pageContext) => FutureBuilder<bool>(
+          future: statusFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Scaffold(
+                backgroundColor: const Color(0xFFF8F5FF),
+                appBar: AppBar(
+                  title: const Text('Premium'),
+                  backgroundColor: const Color(0xFFF8F5FF),
+                ),
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline_rounded,
+                            color: Colors.deepOrange, size: 42),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Unable to check subscription. Please try again.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () => Navigator.pop(pageContext),
+                          child: const Text('Go Back'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            if (!snapshot.hasData) {
+              return const Scaffold(
+                backgroundColor: Color(0xFFF8F5FF),
+                body: Center(
+                  child: CircularProgressIndicator(
+                    color: Color(0xFF8B5CF6),
+                  ),
+                ),
+              );
+            }
+
+            final isActive = snapshot.data == true;
+            return PremiumSubscriptionScreen(
+              activeSubscription: isActive,
+              onCancelPressed: isActive ? _openCancellationFeedback : null,
+              onSafeWatchPressed: isActive
+                  ? () => Navigator.popUntil(
+                        pageContext,
+                        (route) => route.isFirst,
+                      )
+                  : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
   void _openCancellationFeedback() {
     final dashboardRoute = ModalRoute.of(context);
     Navigator.push(
@@ -2853,6 +2913,14 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
     if (data != null) {
       ageGroup = data['ageGroup'] ?? ageGroup;
       language = data['language'] ?? language;
+      final savedLanguages = data['languages'];
+      selectedLanguages
+        ..clear()
+        ..addAll(savedLanguages is List
+            ? savedLanguages.map((item) => item.toString())
+            : [language]);
+      if (selectedLanguages.isEmpty) selectedLanguages.add(language);
+      language = selectedLanguages.first;
       final savedMinutes = (data['screenTimeMinutes'] ?? 30) as num;
       noScreenTimeLimit = savedMinutes == 0;
       screenTime = noScreenTimeLimit ? 30 : savedMinutes.toDouble();
@@ -2989,6 +3057,78 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
   }
 
   Future<void> _openAppSettings() async {
+    final previousActiveChildId = activeChildId;
+    final previousChildName = childName;
+    final previousBirthDate = birthDate;
+    final previousAvatarIndex = avatarIndex;
+    final previousChildPhotoPath = childPhotoPath;
+    final previousAgeGroup = ageGroup;
+    final previousLanguage = language;
+    final previousLanguages = Set<String>.from(selectedLanguages);
+    final previousScreenTime = screenTime;
+    final previousNoScreenTimeLimit = noScreenTimeLimit;
+    final previousCategories = Set<String>.from(selectedCategories);
+
+    String? selectedAppSettingsChildId = activeChildId ??
+        (children.isNotEmpty ? children.first['id']?.toString() : null);
+
+    void loadAppSettingsProfile(String? profileId) {
+      final matches = children.where(
+        (profile) => profile['id']?.toString() == profileId,
+      );
+      if (matches.isEmpty) return;
+
+      final profile = matches.first;
+      childName = profile['childName']?.toString() ?? '';
+
+      final savedBirthDate = profile['birthDate'];
+      birthDate = savedBirthDate is Timestamp
+          ? savedBirthDate.toDate()
+          : savedBirthDate is DateTime
+              ? savedBirthDate
+              : null;
+
+      avatarIndex = (profile['avatarIndex'] as num?)?.toInt() ?? 0;
+      childPhotoPath = profile['childPhotoPath']?.toString();
+      ageGroup = profile['ageGroup']?.toString() ?? '2 - 4 Years';
+      language = profile['language']?.toString() ?? 'Marathi';
+      final savedLanguages = profile['languages'];
+      selectedLanguages
+        ..clear()
+        ..addAll(savedLanguages is List
+            ? savedLanguages.map((item) => item.toString())
+            : [language]);
+      if (selectedLanguages.isEmpty) selectedLanguages.add(language);
+      language = selectedLanguages.first;
+
+      final savedMinutes = profile['screenTimeMinutes'];
+      noScreenTimeLimit = savedMinutes is num && savedMinutes == 0;
+      screenTime = savedMinutes is num && savedMinutes > 0
+          ? savedMinutes.toDouble()
+          : 30;
+
+      selectedCategories
+        ..clear()
+        ..addAll(
+          profile['categories'] is List
+              ? (profile['categories'] as List).map((item) => item.toString())
+              : [
+                  'Stories',
+                  'Learning',
+                  'Rhymes',
+                  'Dance',
+                  'Animals',
+                  'Drawing',
+                  'Science',
+                  'Good Habits',
+                ],
+        );
+    }
+
+    if (!widget.isInitialSetup) {
+      loadAppSettingsProfile(selectedAppSettingsChildId);
+    }
+
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -3002,6 +3142,149 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (!widget.isInitialSetup) ...[
+                    const Center(
+                      child: Text(
+                        'App Setting for',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFF37117B),
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (children.isNotEmpty)
+                      Center(
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: children.map((profile) {
+                            final profileId = profile['id']?.toString() ?? '';
+                            final isSelected =
+                                profileId == selectedAppSettingsChildId;
+                            final profileName =
+                                profile['childName']?.toString().trim() ?? '';
+
+                            return InkWell(
+  borderRadius: BorderRadius.circular(22),
+  onTap: () {
+    setPageState(() {
+      selectedAppSettingsChildId = profileId;
+      loadAppSettingsProfile(profileId);
+    });
+  },
+  child: AnimatedContainer(
+    duration: const Duration(milliseconds: 220),
+    width: 150,
+    height: 154,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: isSelected
+            ? const [Color(0xFFFDFBFF), Color(0xFFE4D2FF)]
+            : const [Color(0xFFFFFFFF), Color(0xFFF0E7FF)],
+      ),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(
+        color: isSelected
+            ? const Color(0xFF8951D4)
+            : const Color(0xFFD9C6F4),
+        width: isSelected ? 2.2 : 1.2,
+      ),
+      boxShadow: isSelected
+          ? [
+              BoxShadow(
+                color: const Color(0xFF8951D4).withValues(alpha: 0.20),
+                blurRadius: 14,
+                spreadRadius: 1,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : [],
+    ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFE9D9FF),
+                border: Border.all(
+                  color: isSelected
+                      ? const Color(0xFF8951D4)
+                      : const Color(0xFFCDB5EF),
+                  width: 2,
+                ),
+              ),
+              child: ClipOval(
+                child: profile['childPhotoPath'] != null &&
+                        profile['childPhotoPath'].toString().isNotEmpty &&
+                        File(profile['childPhotoPath'].toString()).existsSync()
+                    ? Image.file(
+                        File(profile['childPhotoPath'].toString()),
+                        fit: BoxFit.cover,
+                        width: 76,
+                        height: 76,
+                      )
+                    : Image.asset(
+                        'assets/images/default_child_avatar.png',
+                        fit: BoxFit.cover,
+                        width: 76,
+                        height: 76,
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              profileName.isEmpty ? 'Child' : profileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF4A267E),
+              ),
+            ),
+          ],
+        ),
+        if (isSelected)
+          Positioned(
+            top: 2,
+            right: 2,
+            child: Container(
+              width: 25,
+              height: 25,
+              decoration: const BoxDecoration(
+                color: Color(0xFF8951D4),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                color: Colors.white,
+                size: 17,
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+);
+                          }).toList(),
+                        ),
+                      ),
+                    const SizedBox(height: 22),
+                  ],
                   KeyedSubtree(key: _screenTimeSectionKey, child: buildScreenTime()),
                   const SizedBox(height: 16),
                   buildAgeGroup(),
@@ -3023,7 +3306,15 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
                     label: widget.isInitialSetup ? 'Save & Start KidzShorts' : 'Save App Settings',
                     icon: Icons.save_rounded,
                     loading: isSaving,
-                    onPressed: isSaving ? null : saveSettings,
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            if (!widget.isInitialSetup &&
+                                selectedAppSettingsChildId != null) {
+                              activeChildId = selectedAppSettingsChildId;
+                            }
+                            await saveSettings();
+                          },
                   ),
                 ],
               ),
@@ -3032,6 +3323,30 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         ),
       ),
     );
+    if (!widget.isInitialSetup) {
+      activeChildId = previousActiveChildId;
+      if (children.any((profile) =>
+          profile['id']?.toString() == previousActiveChildId)) {
+        loadAppSettingsProfile(previousActiveChildId);
+      } else {
+        childName = previousChildName;
+        birthDate = previousBirthDate;
+        avatarIndex = previousAvatarIndex;
+        childPhotoPath = previousChildPhotoPath;
+        ageGroup = previousAgeGroup;
+        language = previousLanguage;
+        selectedLanguages
+          ..clear()
+          ..addAll(previousLanguages);
+        screenTime = previousScreenTime;
+        noScreenTimeLimit = previousNoScreenTimeLimit;
+        selectedCategories
+          ..clear()
+          ..addAll(previousCategories);
+      }
+      if (mounted) setState(() {});
+    }
+
     _activeSubPageSetState = null;
   }
 
@@ -3281,6 +3596,10 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
       showAppMessage(context, 'Select at least one category.');
       return;
     }
+    if (selectedLanguages.isEmpty) {
+      showAppMessage(context, 'Select at least one language.');
+      return;
+    }
 
     final pin = pinController.text.trim();
     final confirmPin = confirmPinController.text.trim();
@@ -3332,6 +3651,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           'childPhotoPath': childPhotoPath,
           'ageGroup': ageGroup,
           'language': language,
+          'languages': selectedLanguages.toList(),
           'screenTimeMinutes': noScreenTimeLimit ? 0 : screenTime.toInt(),
           'categories': selectedCategories.toList(),
         };
@@ -3351,6 +3671,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         'childPhotoPath': childPhotoPath,
         'ageGroup': ageGroup,
         'language': language,
+        'languages': selectedLanguages.toList(),
         'screenTimeMinutes': noScreenTimeLimit ? 0 : screenTime.toInt(),
         'categories': selectedCategories.toList(),
         'children': updatedChildren,
@@ -3377,6 +3698,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
           MaterialPageRoute(
             builder: (_) => KidsHomeScreen(
               language: language,
+              languages: selectedLanguages.toList(),
               categories: selectedCategories.toList(),
               activeChildId: savedActiveChildId,
               userId: user.uid,
@@ -3490,7 +3812,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
 
   Widget buildDashboardHeader() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 15, 14, 24),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -3505,74 +3827,142 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         children: [
           Positioned(right: 4, top: 5, child: Icon(Icons.auto_awesome_rounded, color: Colors.white.withValues(alpha: .22), size: 30)),
           Positioned(right: 105, top: 45, child: Icon(Icons.star_rounded, color: Colors.white.withValues(alpha: .18), size: 22)),
+          Positioned(right: -1, bottom: -16, child: SizedBox(width: 145, height: 172, child: Image.asset('assets/images/kidz_mascot.png', fit: BoxFit.contain))),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                  tooltip: 'Back to Kids Home',
-                ),
-                Container(width: 48, height: 48, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17)), child: const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 36)),
-                const SizedBox(width: 10),
-                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('KidzShorts', style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: -.7)),
-                  Text('Happy Kids - Safe Content', style: TextStyle(color: Color(0xEFFFFFFF), fontSize: 11, fontWeight: FontWeight.w600)),
-                ])),
-                IconButton(onPressed: _logout, icon: const Icon(Icons.logout_rounded, color: Colors.white), tooltip: 'Logout'),
-              ]),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                    tooltip: 'Back to Kids Home',
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+                  ),
+                  Container(width: 42, height: 42, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)), child: const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 32)),
+                  const SizedBox(width: 8),
+                  const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('KidzShorts', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -.7)),
+                    Text('Happy Kids - Safe Content', style: TextStyle(color: Color(0xEFFFFFFF), fontSize: 10, fontWeight: FontWeight.w600)),
+                  ])),
+                  IconButton(
+                    onPressed: _logout,
+                    icon: const Icon(Icons.logout_rounded, color: Colors.white),
+                    tooltip: 'Logout',
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+                  ),
+                ],
+              ),
               const SizedBox(height: 18),
               Container(
-                height: 148,
+                constraints: const BoxConstraints(minHeight: 148),
                 padding: const EdgeInsets.fromLTRB(17, 17, 118, 16),
                 decoration: BoxDecoration(color: Colors.white.withValues(alpha: .15), borderRadius: BorderRadius.circular(25), border: Border.all(color: Colors.white.withValues(alpha: .22))),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                  const Text('Welcome Back!', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 5),
-                  Row(children: [Text((FirebaseAuth.instance.currentUser?.displayName?.trim().isNotEmpty ?? false) ? FirebaseAuth.instance.currentUser!.displayName!.trim() : 'Parent', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)), const SizedBox(width: 7), const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD34F), size: 23)]),
-                  const SizedBox(height: 7),
-                  Text("Your child's safe entertainment is our priority", maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
-                ]),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('Welcome Back!', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 5),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (FirebaseAuth.instance.currentUser?.displayName?.trim().isNotEmpty ?? false)
+                                ? FirebaseAuth.instance.currentUser!.displayName!.trim()
+                                : 'Parent',
+                            softWrap: true,
+                            style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD34F), size: 23),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text("Your child's safe entertainment is our priority", maxLines: 2, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 11, height: 1.3, fontWeight: FontWeight.w600)),
+                  ],
+                ),
               ),
             ],
           ),
-          Positioned(right: -1, bottom: -16, child: SizedBox(width: 145, height: 172, child: Image.asset('assets/images/kidz_mascot.png', fit: BoxFit.contain))),
         ],
       ),
     );
   }
-
   Widget buildKidsModeStatus() {
+    final selectedChild = children.firstWhere(
+      (child) => child['id']?.toString() == activeChildId,
+      orElse: () => children.isNotEmpty ? children.first : <String, dynamic>{},
+    );
+    final selectedChildName =
+        selectedChild['childName']?.toString().trim() ?? '';
+    final displayChildName =
+        selectedChildName.isEmpty ? 'Child' : selectedChildName;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 17),
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       decoration: BoxDecoration(color: const Color(0xFFE9FFF1), borderRadius: BorderRadius.circular(21), border: Border.all(color: const Color(0xFFBCEBCB)), boxShadow: const [BoxShadow(color: Color(0x1200A85A), blurRadius: 12, offset: Offset(0, 5))]),
-      child: Row(children: [
-        Container(width: 49, height: 49, decoration: const BoxDecoration(color: Color(0xFFBFF4D2), shape: BoxShape.circle), child: const Icon(Icons.verified_user_rounded, color: Color(0xFF00A95C), size: 30)),
-        const SizedBox(width: 12),
-        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Kids Mode', style: TextStyle(color: Color(0xFF164B31), fontSize: 16, fontWeight: FontWeight.w900)), SizedBox(height: 3), Text('Parent-controlled safe space', style: TextStyle(color: Color(0xFF159653), fontSize: 11, fontWeight: FontWeight.w700))])),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7), decoration: BoxDecoration(color: const Color(0xFF13C875), borderRadius: BorderRadius.circular(20)), child: const Text('READY', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: .5))),
-      ]),
+      child: SizedBox(
+        width: double.infinity,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(
+                text: 'Videos will show for ',
+                style: TextStyle(
+                  color: Color(0xFF159653),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              TextSpan(
+                text: displayChildName,
+                style: const TextStyle(
+                  color: Color(0xFF164B31),
+                  fontSize: 19,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ),
     );
   }
-
-  Widget _dashboardAction({required String title, required String subtitle, required IconData icon, required Color color, required Color tint, required VoidCallback onTap}) {
+  Widget _dashboardAction({required String title, required String subtitle, required IconData icon, required Color color, required Color tint, required VoidCallback onTap, bool isLoading = false}) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(23),
-        onTap: onTap,
+        onTap: isLoading ? null : onTap,
         child: Ink(
           padding: const EdgeInsets.fromLTRB(13, 15, 10, 14),
           decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [tint, Colors.white]), borderRadius: BorderRadius.circular(23), border: Border.all(color: color.withValues(alpha: .15)), boxShadow: [BoxShadow(color: color.withValues(alpha: .08), blurRadius: 12, offset: const Offset(0, 5))]),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _animatedIcon(icon, color, Colors.white.withValues(alpha: .82), size: 29),
-            const Spacer(),
-            Text(title, style: const TextStyle(color: Color(0xFF302052), fontSize: 14, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 3),
-            Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF6E6480), fontSize: 10, fontWeight: FontWeight.w600)),
-          ]),
+          child: Stack(
+            children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _animatedIcon(icon, color, Colors.white.withValues(alpha: .82), size: 29),
+                const Spacer(),
+                Text(title, style: const TextStyle(color: Color(0xFF302052), fontSize: 14, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 3),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF6E6480), fontSize: 10, fontWeight: FontWeight.w600)),
+              ]),
+              if (isLoading)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: SizedBox(
+                    width: 19,
+                    height: 19,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -3591,7 +3981,7 @@ class _ParentDashboardState extends State<ParentDashboard> with WidgetsBindingOb
         _dashboardAction(title: 'Security', subtitle: 'PIN settings', icon: Icons.shield_rounded, color: const Color(0xFF356DEB), tint: const Color(0xFFE1ECFF), onTap: _openSecuritySettings),
         _dashboardAction(title: 'Usage Report', subtitle: 'View screen time', icon: Icons.bar_chart_rounded, color: const Color(0xFF08A978), tint: const Color(0xFFDDF8E9), onTap: _openUsageReport),
         _dashboardAction(title: 'App Settings', subtitle: 'Customize app', icon: Icons.settings_rounded, color: const Color(0xFFEA8B13), tint: const Color(0xFFFFEBCB), onTap: _openAppSettings),
-        _dashboardAction(title: 'Premium', subtitle: 'Subscription & benefits', icon: Icons.workspace_premium_rounded, color: const Color(0xFF8B5CF6), tint: const Color(0xFFEDE4FF), onTap: _openPremiumPreview),
+        _dashboardAction(title: 'Premium', subtitle: 'Subscription & benefits', icon: Icons.workspace_premium_rounded, color: const Color(0xFF8B5CF6), tint: const Color(0xFFEDE4FF), onTap: _openPremiumPreview, isLoading: _isOpeningPremium),
       ],
     );
   }
@@ -3991,34 +4381,34 @@ Widget buildAgeGroup() {
 
   Widget buildLanguage() {
     final primaryLanguages = [
-      {'name': 'English', 'flag': 'ðŸ‡ºðŸ‡¸'},
-      {'name': 'Marathi', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Hindi', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Gujarati', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Tamil', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Telugu', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Kannada', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Bangla', 'flag': 'ðŸ‡§ðŸ‡©'},
-      {'name': 'Malayalam', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Punjabi', 'flag': 'ðŸ‡®ðŸ‡³'},
+      {'name': 'English', 'flag': '\u{1F1FA}\u{1F1F8}'},
+      {'name': 'Marathi', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Hindi', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Gujarati', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Tamil', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Telugu', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Kannada', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Bangla', 'flag': '\u{1F1E7}\u{1F1E9}'},
+      {'name': 'Malayalam', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Punjabi', 'flag': '\u{1F1EE}\u{1F1F3}'},
     ];
 
     final moreLanguages = [
-      {'name': 'Urdu', 'flag': 'ðŸ‡µðŸ‡°'},
-      {'name': 'Nepali', 'flag': 'ðŸ‡³ðŸ‡µ'},
-      {'name': 'Odia', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Assamese', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Sanskrit', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Kashmiri', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Sindhi', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Konkani', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Manipuri', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Bodo', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Dogri', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Maithili', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'Santali', 'flag': 'ðŸ‡®ðŸ‡³'},
-      {'name': 'French', 'flag': 'ðŸ‡«ðŸ‡·'},
-      {'name': 'Spanish', 'flag': 'ðŸ‡ªðŸ‡¸'},
+      {'name': 'Urdu', 'flag': '\u{1F1F5}\u{1F1F0}'},
+      {'name': 'Nepali', 'flag': '\u{1F1F3}\u{1F1F5}'},
+      {'name': 'Odia', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Assamese', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Sanskrit', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Kashmiri', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Sindhi', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Konkani', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Manipuri', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Bodo', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Dogri', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Maithili', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'Santali', 'flag': '\u{1F1EE}\u{1F1F3}'},
+      {'name': 'French', 'flag': '\u{1F1EB}\u{1F1F7}'},
+      {'name': 'Spanish', 'flag': '\u{1F1EA}\u{1F1F8}'},
     ];
 
     final allLanguages = [...primaryLanguages, ...moreLanguages];
@@ -4066,65 +4456,6 @@ Widget buildAgeGroup() {
                 );
               }
 
-              Widget languageDropdown() {
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFFE9C9FF),
-                        Color(0xFFD7A6FF),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(
-                      color: const Color(0xFFC58AFF),
-                      width: 2,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x337C35E8),
-                        blurRadius: 5,
-                        offset: Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: allLanguages.any(
-                        (item) => item['name'] == language,
-                      )
-                          ? language
-                          : 'English',
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Color(0xFF40118E),
-                      ),
-                      dropdownColor: const Color(0xFFF5E9FF),
-                      borderRadius: BorderRadius.circular(16),
-                      items: allLanguages.map((item) {
-                        return DropdownMenuItem<String>(
-                          value: item['name'],
-                          child: Text(
-                            '${item['flag']}  ${item['name']}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF351477),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          _refreshSubPage(() => language = value);
-                        }
-                      },
-                    ),
-                  ),
-                );
-              }
-
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -4150,16 +4481,36 @@ Widget buildAgeGroup() {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'SELECT LANGUAGE',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF7652A5),
+
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFFE9C9FF),
+                                    Color(0xFFD7A6FF),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(30),
+                                border: Border.all(
+                                  color: const Color(0xFFC58AFF),
+                                  width: 2,
+                                ),
+                              ),
+                              child: Text(
+                                selectedLanguages.length == 1
+                                    ? '1 language selected'
+                                    : '${selectedLanguages.length} languages selected',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF40118E),
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            languageDropdown(),
                           ],
                         ),
                       ),
@@ -4226,14 +4577,23 @@ Widget buildAgeGroup() {
                 runSpacing: spacing,
                 children: visibleLanguages.map((item) {
                   final name = item['name']!;
-                  final selected = language == name;
+                  final selected = selectedLanguages.contains(name);
 
                   return SizedBox(
                     width: tileWidth,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(24),
                       onTap: () {
-                        _refreshSubPage(() => language = name);
+                        _refreshSubPage(() {
+                          if (selectedLanguages.contains(name)) {
+                            if (selectedLanguages.length > 1) {
+                              selectedLanguages.remove(name);
+                            }
+                          } else {
+                            selectedLanguages.add(name);
+                          }
+                          language = selectedLanguages.first;
+                        });
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
@@ -4268,7 +4628,7 @@ Widget buildAgeGroup() {
                           children: [
                             Text(
                               item['flag']!,
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF351477)),
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF351477)),
                             ),
                             const SizedBox(width: 5),
                             Flexible(
@@ -4725,6 +5085,7 @@ Widget buildAgeGroup() {
                             MaterialPageRoute(
                               builder: (_) => KidsHomeScreen(
                                 language: language,
+                                languages: selectedLanguages.toList(),
                                 categories: selectedCategories.toList(),
                                 activeChildId: activeChildId,
                                 userId: FirebaseAuth.instance.currentUser?.uid ?? '',
@@ -6046,6 +6407,81 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       photoPath = null;
     });
   }
+  Future<void> _deleteSelectedChildProfile() async {
+    final profileId = selectedProfileId;
+    if (profileId == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Child Profile?'),
+        content: const Text(
+          'Are you sure you want to delete this child profile? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      profileList.removeWhere(
+        (item) => item['id']?.toString() == profileId,
+      );
+
+      if (profileList.isNotEmpty) {
+        final profile = profileList.first;
+        selectedProfileId = profile['id']?.toString();
+        nameController.text = profile['childName']?.toString() ?? '';
+
+        final rawDate = profile['birthDate'];
+        if (rawDate is Timestamp) {
+          birthDate = rawDate.toDate();
+        } else if (rawDate is DateTime) {
+          birthDate = rawDate;
+        } else {
+          birthDate = null;
+        }
+
+        selectedAvatar = (profile['avatarIndex'] as num?)?.toInt() ?? 5;
+        photoPath = profile['childPhotoPath'] as String?;
+      } else {
+        selectedProfileId = null;
+        nameController.clear();
+        birthDate = null;
+        selectedAvatar = 5;
+        photoPath = null;
+      }
+    });
+
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Child Profile Deleted Successfully!'),
+        content: const Text(
+          'Your child profile has been successfully removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
   Future<void> selectBirthDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -6457,10 +6893,11 @@ letterSpacing: -0.2,
                           Padding(
                             padding: const EdgeInsets.only(bottom: 14),
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 const Text(
                                   'CHOOSE CHILD PROFILE',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: Color(0xFF8975A8),
                                     fontSize: 11,
@@ -6470,6 +6907,7 @@ letterSpacing: -0.2,
                                 ),
                                 const SizedBox(height: 9),
                                 Wrap(
+                                  alignment: WrapAlignment.center,
                                   spacing: 10,
                                   runSpacing: 8,
                                   children: profileList.asMap().entries.map((entry) {
@@ -6480,6 +6918,13 @@ letterSpacing: -0.2,
                                     return ChoiceChip(
                                       label: Text(profileName.isEmpty ? 'Child ' : profileName),
                                       selected: isSelected,
+                                      avatar: isSelected
+                                          ? const Icon(
+                                              Icons.check_circle_rounded,
+                                              color: Colors.green,
+                                              size: 19,
+                                            )
+                                          : null,
                                       onSelected: (_) => _switchChildProfile(profileId),
                                       selectedColor: const Color(0xFFE5D5FF),
                                       backgroundColor: Colors.white,
@@ -6501,7 +6946,14 @@ letterSpacing: -0.2,
                         Container(
                           padding: EdgeInsets.all(wide ? 24 : (compact ? 15 : 19)),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white,
+                                Color(0xFFF5F0FF),
+                              ],
+                            ),
                             borderRadius: BorderRadius.circular(26),
                             border: Border.all(
                               color: const Color(0xFFE8D9FC),
@@ -6882,6 +7334,28 @@ letterSpacing: -0.2,
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: selectedProfileId == null
+                ? null
+                : _deleteSelectedChildProfile,
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text(
+              'Delete Profile',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.redAccent,
+              side: const BorderSide(color: Colors.redAccent, width: 1.3),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }  Widget _decorativeCloud(double size, Color color) {
@@ -6973,6 +7447,7 @@ class _ProfileRainbowPainter extends CustomPainter {
 
 class KidsHomeScreen extends StatefulWidget {
   final String language;
+  final List<String> languages;
   final List<String> categories;
   final String? activeChildId;
   final String userId;
@@ -6982,6 +7457,7 @@ class KidsHomeScreen extends StatefulWidget {
   const KidsHomeScreen({
     super.key,
     required this.language,
+    this.languages = const [],
     required this.categories,
     this.activeChildId,
     required this.userId,
@@ -7013,7 +7489,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
   int requestId = 0;
   final ScrollController homeScrollController = ScrollController();
   final Set<String> loadedHomeVideoIds = <String>{};
-  String? nextHomePageToken;
+  final Map<String, String?> homePageTokens = {};
   bool hasMoreHomeVideos = false;
   bool isLoadingMoreHomeVideos = false;
 
@@ -7075,7 +7551,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
   Future<void> loadHomeVideos(String category) async {
     final request = ++requestId;
     loadedHomeVideoIds.clear();
-    nextHomePageToken = null;
+    homePageTokens.clear();
     hasMoreHomeVideos = false;
     isLoadingMoreHomeVideos = false;
 
@@ -7087,34 +7563,38 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
     });
 
     try {
-      final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
-        queryParameters: {'category': category, 'language': languageCode},
-      );
-      final response = await http.get(uri).timeout(const Duration(seconds: 20));
+      final responses = await Future.wait(selectedLanguageCodes.map((code) async {
+        final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
+          queryParameters: {'category': category, 'language': code},
+        );
+        final response = await http.get(uri).timeout(const Duration(seconds: 20));
+        if (response.statusCode != 200) {
+          throw Exception('Server error: ${response.statusCode}');
+        }
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        homePageTokens[code] = data['nextPageToken']?.toString();
+        return (data['videos'] as List? ?? []);
+      }));
 
-      if (response.statusCode != 200) {
-        throw Exception('Server error: ${response.statusCode}');
+      final list = <Map<String, dynamic>>[];
+      for (final rawList in responses) {
+        for (final item in rawList) {
+          final video = Map<String, dynamic>.from(item);
+          final id = video['videoId']?.toString() ?? '';
+          if (id.isNotEmpty && loadedHomeVideoIds.add(id)) {
+            list.add(video);
+          }
+        }
       }
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final rawList = (data['videos'] as List? ?? []);
-
-      final list = rawList
-          .map((v) => Map<String, dynamic>.from(v))
-          .where((video) {
-            final id = video['videoId']?.toString() ?? '';
-            return id.isNotEmpty && loadedHomeVideoIds.add(id);
-          })
-          .toList();
-
       list.shuffle();
 
       if (!mounted || request != requestId) return;
 
       setState(() {
         videos = list;
-        nextHomePageToken = data['nextPageToken']?.toString();
-        hasMoreHomeVideos = nextHomePageToken != null;
+        hasMoreHomeVideos = homePageTokens.values.any(
+          (token) => token != null && token.isNotEmpty,
+        );
         loading = false;
       });
 
@@ -7130,55 +7610,76 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
     }
   }
 
+
+  List<String> get selectedLanguageCodes {
+    const codes = {
+      'English': 'en', 'Marathi': 'mr', 'Hindi': 'hi',
+      'Gujarati': 'gu', 'Tamil': 'ta', 'Telugu': 'te',
+      'Kannada': 'kn', 'Bangla': 'bn', 'Malayalam': 'ml',
+      'Punjabi': 'pa', 'Urdu': 'ur', 'Nepali': 'ne',
+      'Odia': 'or', 'Assamese': 'as', 'Sanskrit': 'sa',
+      'Kashmiri': 'ks', 'Sindhi': 'sd', 'Konkani': 'kok',
+      'Manipuri': 'mni', 'Bodo': 'brx', 'Dogri': 'doi',
+      'Maithili': 'mai', 'Santali': 'sat', 'French': 'fr',
+      'Spanish': 'es',
+    };
+    final names = widget.languages.isEmpty
+        ? [widget.language]
+        : widget.languages;
+    return names.map((name) => codes[name] ?? 'en').toSet().toList();
+  }
   Future<void> loadMoreHomeVideos() async {
-    if (!mounted ||
-        loading ||
-        isLoadingMoreHomeVideos ||
-        !hasMoreHomeVideos ||
-        nextHomePageToken == null) {
+    if (!mounted || loading || isLoadingMoreHomeVideos || !hasMoreHomeVideos) {
       return;
     }
 
     final request = requestId;
     final category = selected;
-    final pageToken = nextHomePageToken!;
+    final pendingCodes = homePageTokens.entries
+        .where((entry) => entry.value != null && entry.value!.isNotEmpty)
+        .toList();
+    if (pendingCodes.isEmpty) return;
 
     setState(() => isLoadingMoreHomeVideos = true);
 
     try {
-      final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
-        queryParameters: {
-          'category': category,
-          'language': languageCode,
-          'pageToken': pageToken,
-        },
-      );
+      final responses = await Future.wait(pendingCodes.map((entry) async {
+        final code = entry.key;
+        final uri = Uri.parse('$apiBaseUrl/home-videos').replace(
+          queryParameters: {
+            'category': category,
+            'language': code,
+            'pageToken': entry.value!,
+          },
+        );
+        final response = await http.get(uri).timeout(const Duration(seconds: 20));
+        if (response.statusCode != 200) {
+          throw Exception('Server error: ${response.statusCode}');
+        }
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        homePageTokens[code] = data['nextPageToken']?.toString();
+        return (data['videos'] as List? ?? []);
+      }));
 
-      final response = await http.get(uri).timeout(const Duration(seconds: 20));
-
-      if (response.statusCode != 200) {
-        throw Exception('Server error: ${response.statusCode}');
+      final newVideos = <Map<String, dynamic>>[];
+      for (final rawList in responses) {
+        for (final item in rawList) {
+          final video = Map<String, dynamic>.from(item);
+          final id = video['videoId']?.toString() ?? '';
+          if (id.isNotEmpty && loadedHomeVideoIds.add(id)) {
+            newVideos.add(video);
+          }
+        }
       }
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final rawList = (data['videos'] as List? ?? []);
-
-      final newVideos = rawList
-          .map((v) => Map<String, dynamic>.from(v))
-          .where((video) {
-            final id = video['videoId']?.toString() ?? '';
-            return id.isNotEmpty && loadedHomeVideoIds.add(id);
-          })
-          .toList();
-
       newVideos.shuffle();
 
       if (!mounted || request != requestId || category != selected) return;
 
       setState(() {
         videos.addAll(newVideos);
-        nextHomePageToken = data['nextPageToken']?.toString();
-        hasMoreHomeVideos = nextHomePageToken != null;
+        hasMoreHomeVideos = homePageTokens.values.any(
+          (token) => token != null && token.isNotEmpty,
+        );
         isLoadingMoreHomeVideos = false;
       });
 
@@ -7270,7 +7771,7 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
         ),
       ]),
       bottomNavigationBar: _KidzBottomBar(selectedIndex: 0, onHome: () {}, onShorts: () async {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, categories: widget.categories, activeChildId: widget.activeChildId, userId: widget.userId, dailyLimitMinutes: widget.dailyLimitMinutes, noScreenTimeLimit: widget.noScreenTimeLimit)));
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => KidsFeedScreen(language: widget.language, languages: widget.languages, categories: widget.categories, activeChildId: widget.activeChildId, userId: widget.userId, dailyLimitMinutes: widget.dailyLimitMinutes, noScreenTimeLimit: widget.noScreenTimeLimit)));
         if (mounted) loadHomeVideos(selected);
       }),
     );
@@ -7876,6 +8377,7 @@ class _ShortActionButton extends StatelessWidget {
 class KidsFeedScreen extends StatefulWidget {
   final List<String> categories;
   final String language;
+  final List<String> languages;
   final String? activeChildId;
   final String userId;
   final int dailyLimitMinutes;
@@ -7885,6 +8387,7 @@ class KidsFeedScreen extends StatefulWidget {
     super.key,
     required this.categories,
     required this.language,
+    this.languages = const [],
     this.activeChildId,
     required this.userId,
     required this.dailyLimitMinutes,
@@ -7925,7 +8428,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
   String selectedCategory = 'Rhymes';
   String? errorMessage;
-  String? nextPageToken;
+  final Map<String, String?> feedPageTokens = {};
   String? standbyVideoId;
 
   int currentIndex = 0;
@@ -8318,6 +8821,23 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     }
   }
 
+  List<String> get selectedLanguageCodes {
+    const codes = {
+      'English': 'en', 'Marathi': 'mr', 'Hindi': 'hi',
+      'Gujarati': 'gu', 'Tamil': 'ta', 'Telugu': 'te',
+      'Kannada': 'kn', 'Bangla': 'bn', 'Malayalam': 'ml',
+      'Punjabi': 'pa', 'Urdu': 'ur', 'Nepali': 'ne',
+      'Odia': 'or', 'Assamese': 'as', 'Sanskrit': 'sa',
+      'Kashmiri': 'ks', 'Sindhi': 'sd', 'Konkani': 'kok',
+      'Manipuri': 'mni', 'Bodo': 'brx', 'Dogri': 'doi',
+      'Maithili': 'mai', 'Santali': 'sat', 'French': 'fr',
+      'Spanish': 'es',
+    };
+    final names = widget.languages.isEmpty
+        ? [widget.language]
+        : widget.languages;
+    return names.map((name) => codes[name] ?? 'en').toSet().toList();
+  }
   @override
   void initState() {
     super.initState();
@@ -8684,7 +9204,7 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     closePlayers();
 
     loadedVideoIds.clear();
-    nextPageToken = null;
+    feedPageTokens.clear();
     hasMoreVideos = true;
     isLoadingMore = false;
     isReplaying = false;
@@ -8699,32 +9219,29 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
     });
 
     try {
-      final uri = Uri.parse('$apiBaseUrl/videos').replace(
-        queryParameters: {
-          'category': category,
-          'language': languageCode,
-        },
-      );
+      final responses = await Future.wait(selectedLanguageCodes.map((code) async {
+        final uri = Uri.parse('$apiBaseUrl/videos').replace(
+          queryParameters: {'category': category, 'language': code},
+        );
+        final response = await http.get(uri).timeout(const Duration(seconds: 20));
+        if (response.statusCode != 200) {
+          throw Exception('Server error: ${response.statusCode}');
+        }
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        feedPageTokens[code] = data['nextPageToken']?.toString();
+        return (data['videos'] as List? ?? []);
+      }));
 
-      final response = await http
-          .get(uri)
-          .timeout(const Duration(seconds: 20));
-
-      if (response.statusCode != 200) {
-        throw Exception('Server error: ${response.statusCode}');
+      final result = <Map<String, dynamic>>[];
+      for (final rawList in responses) {
+        for (final item in rawList) {
+          final video = Map<String, dynamic>.from(item);
+          final id = video['videoId']?.toString() ?? '';
+          if (id.isNotEmpty && loadedVideoIds.add(id)) {
+            result.add(video);
+          }
+        }
       }
-
-      final Map<String, dynamic> data = jsonDecode(response.body);
-      final List<dynamic> videoList = data['videos'] ?? [];
-
-      final result = videoList
-          .map((video) => Map<String, dynamic>.from(video))
-          .where((video) {
-            final id = video['videoId']?.toString() ?? '';
-            return id.isNotEmpty && loadedVideoIds.add(id);
-          })
-          .toList();
-
       result.shuffle();
 
       if (result.isEmpty) {
@@ -8735,8 +9252,9 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
       setState(() {
         videos = result;
-        nextPageToken = data['nextPageToken']?.toString();
-        hasMoreVideos = nextPageToken != null;
+        hasMoreVideos = feedPageTokens.values.any(
+          (token) => token != null && token.isNotEmpty,
+        );
         currentIndex = 0;
         isLoading = false;
       });
@@ -8769,47 +9287,48 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
   }
 
   Future<void> loadMoreVideos() async {
-    if (_limitEnforcementInProgress ||
-        !mounted ||
-        isLoadingMore ||
-        !hasMoreVideos ||
-        nextPageToken == null) {
+    if (_limitEnforcementInProgress || !mounted || isLoadingMore || !hasMoreVideos) {
       return;
     }
 
     final currentRequest = requestVersion;
     final categoryAtRequest = selectedCategory;
-    final pageTokenAtRequest = nextPageToken!;
+    final pendingCodes = feedPageTokens.entries
+        .where((entry) => entry.value != null && entry.value!.isNotEmpty)
+        .toList();
+    if (pendingCodes.isEmpty) return;
 
     setState(() => isLoadingMore = true);
 
     try {
-      final uri = Uri.parse('$apiBaseUrl/videos').replace(
-        queryParameters: {
-          'category': categoryAtRequest,
-          'language': languageCode,
-          'pageToken': pageTokenAtRequest,
-        },
-      );
+      final responses = await Future.wait(pendingCodes.map((entry) async {
+        final code = entry.key;
+        final uri = Uri.parse('$apiBaseUrl/videos').replace(
+          queryParameters: {
+            'category': categoryAtRequest,
+            'language': code,
+            'pageToken': entry.value!,
+          },
+        );
+        final response = await http.get(uri).timeout(const Duration(seconds: 20));
+        if (response.statusCode != 200) {
+          throw Exception('Server error: ${response.statusCode}');
+        }
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        feedPageTokens[code] = data['nextPageToken']?.toString();
+        return (data['videos'] as List? ?? []);
+      }));
 
-      final response = await http
-          .get(uri)
-          .timeout(const Duration(seconds: 20));
-
-      if (response.statusCode != 200) {
-        throw Exception('Server error: ${response.statusCode}');
+      final newVideos = <Map<String, dynamic>>[];
+      for (final rawList in responses) {
+        for (final item in rawList) {
+          final video = Map<String, dynamic>.from(item);
+          final id = video['videoId']?.toString() ?? '';
+          if (id.isNotEmpty && loadedVideoIds.add(id)) {
+            newVideos.add(video);
+          }
+        }
       }
-
-      final Map<String, dynamic> data = jsonDecode(response.body);
-      final List<dynamic> videoList = data['videos'] ?? [];
-
-      final newVideos = videoList
-          .map((video) => Map<String, dynamic>.from(video))
-          .where((video) {
-            final id = video['videoId']?.toString() ?? '';
-            return id.isNotEmpty && loadedVideoIds.add(id);
-          })
-          .toList();
       newVideos.shuffle();
 
       if (!mounted ||
@@ -8820,8 +9339,9 @@ class _KidsFeedScreenState extends State<KidsFeedScreen>
 
       setState(() {
         videos.addAll(newVideos);
-        nextPageToken = data['nextPageToken']?.toString();
-        hasMoreVideos = nextPageToken != null;
+        hasMoreVideos = feedPageTokens.values.any(
+          (token) => token != null && token.isNotEmpty,
+        );
         isLoadingMore = false;
       });
 
