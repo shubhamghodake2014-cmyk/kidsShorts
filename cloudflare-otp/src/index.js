@@ -1,4 +1,4 @@
-const OTP_TTL = 300;
+﻿const OTP_TTL = 300;
 const SESSION_TTL = 600;
 const MAX_ATTEMPTS = 5;
 const encoder = new TextEncoder();
@@ -135,6 +135,393 @@ async function authenticateFirebase(request, env) {
     };
 }
 
+function base64UrlEncodeBytes(bytes) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlEncodeJson(value) {
+    return base64UrlEncodeBytes(encoder.encode(JSON.stringify(value)));
+}
+
+async function getFirebaseAdminAccessToken(serviceAccount) {
+    const tokenUri = serviceAccount.token_uri || "https://oauth2.googleapis.com/token";
+    const now = Math.floor(Date.now() / 1000);
+
+    const header = base64UrlEncodeJson({ alg: "RS256", typ: "JWT" });
+    const claims = base64UrlEncodeJson({
+        iss: serviceAccount.client_email,
+        scope: "https://www.googleapis.com/auth/identitytoolkit",
+        aud: tokenUri,
+        iat: now,
+        exp: now + 3600
+    });
+
+    const unsigned = `${header}.${claims}`;
+    const pem = String(serviceAccount.private_key || "")
+        .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+
+    const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey(
+        "pkcs8",
+        der.buffer,
+        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        false,
+        ["sign"]
+    );
+
+    const signature = await crypto.subtle.sign(
+        "RSASSA-PKCS1-v1_5",
+        key,
+        encoder.encode(unsigned)
+    );
+
+    const assertion = `${unsigned}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+
+    const tokenResponse = await fetch(tokenUri, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion
+        })
+    });
+
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+
+    if (!tokenResponse.ok || !tokenData.access_token) {
+        throw new Error("FIREBASE_ADMIN_AUTH_FAILED");
+    }
+
+    return tokenData.access_token;
+}
+
+async function forgotPassword(request, env) {
+    const body = await readBody(request);
+    const email = String(body.email || "").trim().toLowerCase();
+    const verificationToken = String(body.verificationToken || "").trim();
+    const password = String(body.password || "");
+
+    if (
+        !validEmail(email) ||
+        !/^[0-9a-f]{64}$/i.test(verificationToken) ||
+        password.length < 6 ||
+        password.length > 128
+    ) {
+        return response({ error: "Invalid password reset request." }, 400);
+    }
+
+    if (!env.OTP_PEPPER || !env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        return response({ error: "Password reset service is not configured." }, 503);
+    }
+
+    let serviceAccount;
+
+    try {
+        serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    } catch {
+        return response({ error: "Password reset service is not configured." }, 503);
+    }
+
+    if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
+        return response({ error: "Password reset service is not configured." }, 503);
+    }
+
+    const db = env.KIDZSHORTS_OTP_DB;
+    const now = Math.floor(Date.now() / 1000);
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const ipHash = await hmac(ip, env.OTP_PEPPER);
+    const emailHash = await hmac(email, env.OTP_PEPPER);
+
+    const ipAllowed = await rateLimit(
+        db, `forgot-password:ip:${ipHash}`, now, 3600, 10
+    );
+    const emailAllowed = await rateLimit(
+        db, `forgot-password:email:${emailHash}`, now, 3600, 5
+    );
+
+    if (!ipAllowed || !emailAllowed) {
+        return response({ error: "Too many attempts. Please try again later." }, 429);
+    }
+
+    const tokenHash = await hmac(verificationToken, env.OTP_PEPPER);
+
+    const claimed = await db.prepare(`
+        UPDATE verified_sessions
+        SET status = 'claimed', claimed_at = ?
+        WHERE token_hash = ?
+          AND email = ?
+          AND status = 'verified'
+          AND expires_at > ?
+    `).bind(now, tokenHash, email, now).run();
+
+    if (!claimed.meta?.changes) {
+        return response({
+            error: "Email verification expired. Please verify again."
+        }, 403);
+    }
+
+    let passwordUpdated = false;
+
+    try {
+        const accessToken = await getFirebaseAdminAccessToken(serviceAccount);
+        const baseUrl = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}`;
+
+        const lookupResponse = await fetch(`${baseUrl}/accounts:lookup`, {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${accessToken}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ email: [email] })
+        });
+
+        const lookupData = await lookupResponse.json().catch(() => ({}));
+
+        if (!lookupResponse.ok) {
+            throw new Error("FIREBASE_LOOKUP_FAILED");
+        }
+
+        const firebaseUser = lookupData.users?.find(
+            user => String(user.email || "").toLowerCase() === email
+        );
+
+        if (!firebaseUser?.localId) {
+            await db.prepare(`
+                UPDATE verified_sessions
+                SET status = 'completed', completed_at = ?
+                WHERE token_hash = ? AND status = 'claimed'
+            `).bind(now, tokenHash).run();
+
+            return response({
+                error: "Could not reset password. Check the email and try again."
+            }, 404);
+        }
+
+        const updateResponse = await fetch(`${baseUrl}/accounts:update`, {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${accessToken}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                localId: firebaseUser.localId,
+                password
+            })
+        });
+
+        if (!updateResponse.ok) {
+            throw new Error("FIREBASE_PASSWORD_UPDATE_FAILED");
+        }
+
+        passwordUpdated = true;
+
+        await db.prepare(`
+            UPDATE verified_sessions
+            SET status = 'completed', completed_at = ?
+            WHERE token_hash = ? AND status = 'claimed'
+        `).bind(Math.floor(Date.now() / 1000), tokenHash).run();
+
+        return response({
+            success: true,
+            message: "Password updated successfully. Please log in with your new password."
+        });
+    } catch {
+        if (!passwordUpdated) {
+            await db.prepare(`
+                UPDATE verified_sessions
+                SET status = 'verified', claimed_at = NULL
+                WHERE token_hash = ? AND status = 'claimed'
+                  AND expires_at > ?
+            `).bind(tokenHash, Math.floor(Date.now() / 1000)).run().catch(() => {});
+        }
+
+        return response({
+            error: "Password reset service is temporarily unavailable. Please try again."
+        }, 503);
+    }
+}
+async function syncAccountEmail(request, env) {
+    const user = await authenticateFirebase(request, env);
+
+    if (!user) {
+        return response({ error: "Please log in again." }, 401);
+    }
+
+    const email = String(user.email || "").trim().toLowerCase();
+
+    if (!validEmail(email)) {
+        return response({ error: "A valid account email was not found." }, 400);
+    }
+
+    const db = env.KIDZSHORTS_OTP_DB;
+
+    const account = await db.prepare(`
+        SELECT mobile_hash
+        FROM account_mobile_lookup
+        WHERE firebase_uid = ?
+        LIMIT 1
+    `).bind(user.uid).first();
+
+    if (!account) {
+        return response({ error: "Mobile registration not found." }, 404);
+    }
+
+    await db.prepare(`
+        UPDATE account_mobile_lookup
+        SET email = ?
+        WHERE firebase_uid = ?
+    `).bind(email, user.uid).run();
+
+    return response({
+        success: true,
+        message: "Account email synced successfully."
+    });
+}
+async function forgotEmail(request, env) {
+    const body = await readBody(request);
+    const idToken = String(body.idToken || "").trim();
+
+    if (idToken.length < 100 || idToken.length > 8192) {
+        return response({ error: "Enter a valid mobile number." }, 400);
+    }
+
+    if (!env.FIREBASE_WEB_API_KEY || !env.OTP_PEPPER) {
+        return response({ error: "Account service is not configured." }, 503);
+    }
+
+    const db = env.KIDZSHORTS_OTP_DB;
+    const now = Math.floor(Date.now() / 1000);
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const ipHash = await hmac(ip, env.OTP_PEPPER);
+
+    const allowed = await rateLimit(
+        db, `forgot-email:ip:${ipHash}`, now, 3600, 10
+    );
+
+    if (!allowed) {
+        return response({
+            error: "Too many attempts. Please try again later."
+        }, 429);
+    }
+
+    let firebaseResponse;
+
+    try {
+        firebaseResponse = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(env.FIREBASE_WEB_API_KEY)}`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ idToken })
+            }
+        );
+    } catch {
+        return response({
+            error: "Account service temporarily unavailable."
+        }, 503);
+    }
+
+    if (!firebaseResponse.ok) {
+        return response({ error: "Enter a valid mobile number." }, 400);
+    }
+
+    const firebaseData = await firebaseResponse.json().catch(() => ({}));
+    const verifiedUser = firebaseData.users?.[0];
+    const verifiedMobile = verifiedUser?.phoneNumber || "";
+
+    if (
+        !verifiedUser?.localId ||
+        verifiedUser.disabled === true ||
+        !/^\+91[6-9][0-9]{9}$/.test(verifiedMobile)
+    ) {
+        return response({ error: "Enter a valid mobile number." }, 400);
+    }
+
+    const mobileHash = await hmac(verifiedMobile, env.OTP_PEPPER);
+
+    const account = await db.prepare(`
+        SELECT firebase_uid, email
+        FROM account_mobile_lookup
+        WHERE mobile_hash = ?
+          AND status = 'active'
+        LIMIT 1
+    `).bind(mobileHash).first();
+
+    if (!account?.firebase_uid) {
+        return response({ error: "Enter a valid mobile number." }, 404);
+    }
+
+    let recoveredEmail = String(account.email || "").trim().toLowerCase();
+
+    if (!validEmail(recoveredEmail)) {
+        try {
+            if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+                throw new Error("FIREBASE_ADMIN_NOT_CONFIGURED");
+            }
+
+            const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+
+            if (
+                !serviceAccount.project_id ||
+                !serviceAccount.client_email ||
+                !serviceAccount.private_key
+            ) {
+                throw new Error("FIREBASE_ADMIN_NOT_CONFIGURED");
+            }
+
+            const accessToken = await getFirebaseAdminAccessToken(serviceAccount);
+            const baseUrl = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}`;
+
+            const lookupResponse = await fetch(`${baseUrl}/accounts:lookup`, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${accessToken}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    localId: [account.firebase_uid]
+                })
+            });
+
+            const lookupData = await lookupResponse.json().catch(() => ({}));
+
+            if (!lookupResponse.ok) {
+                throw new Error("FIREBASE_LOOKUP_FAILED");
+            }
+
+            const firebaseUser = lookupData.users?.find(
+                user => user.localId === account.firebase_uid
+            );
+
+            recoveredEmail = String(firebaseUser?.email || "").trim().toLowerCase();
+
+            if (!validEmail(recoveredEmail)) {
+                return response({ error: "Enter a valid mobile number." }, 404);
+            }
+
+            await db.prepare(`
+                UPDATE account_mobile_lookup
+                SET email = ?
+                WHERE mobile_hash = ?
+                  AND firebase_uid = ?
+                  AND status = 'active'
+            `).bind(recoveredEmail, mobileHash, account.firebase_uid).run();
+
+        } catch {
+            return response({
+                error: "Account service temporarily unavailable."
+            }, 503);
+        }
+    }
+
+    return response({
+        success: true,
+        email: recoveredEmail,
+        message: "Email retrieved successfully."
+    });
+}
 async function razorpayRequest(env, path, method = "GET", body = null) {
     if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
         throw new Error("RAZORPAY_NOT_CONFIGURED");
@@ -144,7 +531,6 @@ async function razorpayRequest(env, path, method = "GET", body = null) {
         "Authorization": `Basic ${btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`)}`,
         "Content-Type": "application/json"
     };
-
     const result = await fetch(`https://api.razorpay.com/v1${path}`, {
         method,
         headers,
@@ -832,6 +1218,7 @@ async function createAccount(request, env) {
     const password = String(body.password || "");
     const verificationToken = String(body.verificationToken || "");
     const displayName = String(body.displayName || "").trim();
+    const mobileNumber = String(body.mobileNumber || "").trim();
 
     if (!validEmail(email)) {
         return response({ error: "Invalid account details." }, 400);
@@ -839,6 +1226,10 @@ async function createAccount(request, env) {
 
     if (displayName.length < 2 || displayName.length > 50) {
         return response({ error: "Name must be between 2 and 50 characters." }, 400);
+    }
+
+    if (!/^\+91[6-9][0-9]{9}$/.test(mobileNumber)) {
+        return response({ error: "Enter a valid mobile number." }, 400);
     }
 
     if (password.length < 6 || password.length > 128) {
@@ -855,6 +1246,42 @@ async function createAccount(request, env) {
 
     const db = env.KIDZSHORTS_OTP_DB;
     const now = Math.floor(Date.now() / 1000);
+    const mobileHash = await hmac(mobileNumber, env.OTP_PEPPER);
+    const reservationId = randomHex(16);
+    const reservationExpires = now + 900;
+
+    const mobileReservation = await db.prepare(`
+        INSERT INTO account_mobile_lookup
+            (mobile_hash, reservation_id, firebase_uid, status, expires_at, created_at)
+        VALUES (?, ?, NULL, 'pending', ?, ?)
+        ON CONFLICT(mobile_hash) DO UPDATE SET
+            reservation_id = excluded.reservation_id,
+            firebase_uid = NULL,
+            status = 'pending',
+            expires_at = excluded.expires_at,
+            created_at = excluded.created_at
+        WHERE account_mobile_lookup.status = 'pending'
+          AND account_mobile_lookup.expires_at <= ?
+        RETURNING reservation_id
+    `).bind(
+        mobileHash, reservationId, reservationExpires, now, now
+    ).first();
+
+    if (!mobileReservation) {
+        return response({
+            error: "This mobile number is already registered with us. Please use a different mobile number."
+        }, 409);
+    }
+
+    const releaseMobileReservation = async () => {
+        await db.prepare(`
+            DELETE FROM account_mobile_lookup
+            WHERE mobile_hash = ?
+              AND reservation_id = ?
+              AND status = 'pending'
+        `).bind(mobileHash, reservationId).run();
+    };
+
     const tokenHash = await hmac(verificationToken, env.OTP_PEPPER);
 
     const claim = await db.prepare(`
@@ -867,6 +1294,7 @@ async function createAccount(request, env) {
     `).bind(now, tokenHash, email, now).run();
 
     if (Number(claim.meta?.changes || 0) !== 1) {
+        await releaseMobileReservation();
         return response({
             error: "Email verification expired. Please verify again."
         }, 403);
@@ -883,6 +1311,7 @@ async function createAccount(request, env) {
     );
 
     if (!emailAllowed || !ipAllowed) {
+        await releaseMobileReservation();
         await db.prepare(`
             UPDATE verified_sessions
             SET status = 'verified', claimed_at = NULL
@@ -915,6 +1344,7 @@ async function createAccount(request, env) {
             WHERE token_hash = ? AND status = 'claimed' AND expires_at > ?
         `).bind(tokenHash, now).run();
 
+        await releaseMobileReservation();
         return response({ error: "Account service temporarily unavailable." }, 503);
     }
 
@@ -923,6 +1353,7 @@ async function createAccount(request, env) {
 
     if (!firebaseResponse.ok) {
         if (firebaseError === "EMAIL_EXISTS") {
+            await releaseMobileReservation();
             await db.prepare(`
                 UPDATE verified_sessions
                 SET status = 'completed', completed_at = ?
@@ -940,11 +1371,61 @@ async function createAccount(request, env) {
             WHERE token_hash = ? AND status = 'claimed' AND expires_at > ?
         `).bind(tokenHash, now).run();
 
+        await releaseMobileReservation();
         return response({
             error: "Could not create account. Check your details and try again."
         }, 400);
     }
 
+    const keepMobileReservation = async () => {
+        await db.prepare(`
+            UPDATE account_mobile_lookup
+            SET expires_at = NULL
+            WHERE mobile_hash = ?
+              AND reservation_id = ?
+              AND status = 'pending'
+        `).bind(mobileHash, reservationId).run();
+
+        await db.prepare(`
+            UPDATE verified_sessions
+            SET status = 'completed', completed_at = ?
+            WHERE token_hash = ? AND status = 'claimed'
+        `).bind(now, tokenHash).run();
+    };
+
+    if (!firebaseResult.localId) {
+        await keepMobileReservation();
+        return response({
+            error: "Account created, but mobile registration could not be completed. Please contact support."
+        }, 500);
+    }
+
+    let mobileActivated;
+
+    try {
+        mobileActivated = await db.prepare(`
+            UPDATE account_mobile_lookup
+            SET status = 'active',
+                firebase_uid = ?,
+                email = ?,
+                expires_at = NULL
+            WHERE mobile_hash = ?
+              AND reservation_id = ?
+              AND status = 'pending'
+        `).bind(firebaseResult.localId, email, mobileHash, reservationId).run();
+    } catch {
+        await keepMobileReservation();
+        return response({
+            error: "Account created, but mobile registration could not be completed. Please contact support."
+        }, 500);
+    }
+
+    if (Number(mobileActivated.meta?.changes || 0) !== 1) {
+        await keepMobileReservation();
+        return response({
+            error: "Account created, but mobile registration could not be completed. Please contact support."
+        }, 500);
+    }
     let profileUpdated = false;
 
     if (firebaseResult.idToken) {
@@ -1029,6 +1510,15 @@ export default {
                 return await createPremiumSubscription(request, env);
             }
 
+            if (url.pathname === "/account/sync-email") {
+                return await syncAccountEmail(request, env);
+            }
+            if (url.pathname === "/account/forgot-password") {
+                return await forgotPassword(request, env);
+            }
+            if (url.pathname === "/account/forgot-email") {
+                return await forgotEmail(request, env);
+            }
             if (url.pathname === "/account/create") {
                 return await createAccount(request, env);
             }

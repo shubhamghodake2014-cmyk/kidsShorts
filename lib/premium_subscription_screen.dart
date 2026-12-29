@@ -14,6 +14,7 @@ class PremiumSubscriptionScreen extends StatelessWidget {
     this.activeSubscription = false,
     this.onCancelPressed,
     this.onSafeWatchPressed,
+    this.onLogoutPressed,
   });
 
   final VoidCallback? onBuyPressed;
@@ -23,6 +24,7 @@ class PremiumSubscriptionScreen extends StatelessWidget {
   final bool activeSubscription;
   final VoidCallback? onCancelPressed;
   final VoidCallback? onSafeWatchPressed;
+  final VoidCallback? onLogoutPressed;
 
   static const _purple = Color(0xFF6D28D9);
   static const _deepPurple = Color(0xFF321078);
@@ -159,7 +161,14 @@ class PremiumSubscriptionScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 44),
+          if (!activeSubscription && onLogoutPressed != null)
+            IconButton(
+              tooltip: 'Logout',
+              onPressed: onLogoutPressed,
+              icon: const Icon(Icons.logout_rounded),
+            )
+          else
+            const SizedBox(width: 44),
         ],
       ),
     );
